@@ -123,11 +123,13 @@ class DocumentToolbar extends StatelessWidget {
                       child: TextField(
                         key: const Key('document-search'),
                         controller: d.search,
+                        focusNode: d.searchFocus,
                         onChanged: (_) {
                           d.currentMatch = 0;
                           d.updateSearch();
                         },
-                        onSubmitted: (_) => onNavigateMatch(1),
+                        // Override the default completion that unfocuses the field.
+                        onEditingComplete: () => onNavigateMatch(1),
                         decoration: InputDecoration(
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(

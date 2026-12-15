@@ -46,7 +46,9 @@ class WorkspaceScreen extends StatefulWidget {
     this.indentWithTabs = false,
     this.onIndentation,
     this.showWhitespace = false,
+    this.showMinimap = false,
     this.onWhitespace,
+    this.onMinimap,
     this.lastOpenDirectory,
     this.onOpenDirectory,
     this.beforeExit,
@@ -67,7 +69,9 @@ class WorkspaceScreen extends StatefulWidget {
   final bool indentWithTabs;
   final ValueChanged<bool>? onIndentation;
   final bool showWhitespace;
+  final bool showMinimap;
   final ValueChanged<bool>? onWhitespace;
+  final ValueChanged<bool>? onMinimap;
   final Future<void> Function()? beforeExit;
   final LaunchResult launch;
   final Stream<LaunchResult>? externalLaunches;
@@ -102,15 +106,17 @@ class _WorkspaceState extends State<WorkspaceScreen>
       lastOpenDirectory: widget.lastOpenDirectory,
       onOpenDirectory: (directory) async =>
           widget.onOpenDirectory?.call(directory),
-      canDiscard: canDiscard,
+      ensureDocument: addDocument,
       confirmReload: confirmReload,
       message: message,
       changed: changed,
       revealActiveTab: revealActiveTab,
-      disposeDetached: (document) => WidgetsBinding.instance
-          .addPostFrameCallback((_) => document.dispose()),
     );
-    openLaunch(widget.launch);
+    if (widget.launch.documents.any((d) => d.deferred)) {
+      unawaited(openExternalLaunch(widget.launch));
+    } else {
+      openLaunch(widget.launch);
+    }
     if (docs.isEmpty) addDocument();
     launchSubscription = widget.externalLaunches
         ?.asyncMap(openExternalLaunch)
@@ -121,21 +127,19 @@ class _WorkspaceState extends State<WorkspaceScreen>
     final issues = <LaunchIssue>[];
     for (final document in launch.documents) {
       if (!mounted) return;
-      if (await fileController.focusOpenFileAsync(document.path)) continue;
-      if (!mounted) return;
       try {
-        final text = document.deferred
-            ? await fileController.files.readPath(document.path!)
-            : document.text;
-        if (!mounted) return;
-        if (document.deferred &&
+        if (document.deferred) {
+          await fileController.openFile(XFile(document.path!), checkType: true);
+          continue;
+        }
+        if (document.path != null &&
             await fileController.focusOpenFileAsync(document.path)) {
           continue;
         }
         if (!mounted) return;
         addDocument(
           name: document.name,
-          text: text,
+          text: document.text,
           path: document.path,
           unsaved: document.unsaved,
         );
@@ -210,6 +214,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
       unsaved: unsaved,
     );
     if (text == null) {
+      d.isStarter = true;
       d.editor.selection = TextSelection.collapsed(offset: 2 + indent.length);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !d.closed && identical(doc, d)) {
@@ -499,7 +504,9 @@ class _WorkspaceState extends State<WorkspaceScreen>
       indentWithTabs: widget.indentWithTabs,
       onIndentation: widget.onIndentation,
       showWhitespace: widget.showWhitespace,
+      showMinimap: widget.showMinimap,
       onWhitespace: widget.onWhitespace,
+      onMinimap: widget.onMinimap,
     ),
   );
 
@@ -612,8 +619,22 @@ class _WorkspaceState extends State<WorkspaceScreen>
     final result = d.result;
     final palette = CodePalette.of(context);
     final hasError = !d.parsing && result != null && !result.valid;
+    void focusSearch() {
+      if (d.loading) return;
+      d.searchFocus.requestFocus();
+      d.search.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: d.search.text.length,
+      );
+    }
+
     return CallbackShortcuts(
       bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            focusSearch,
+        if (Platform.isMacOS)
+          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+              focusSearch,
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
             addDocument(),
         const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
@@ -746,22 +767,29 @@ class _WorkspaceState extends State<WorkspaceScreen>
                         ],
                       ),
                     ),
-                  DocumentToolbar(
-                    document: d,
-                    language: languageCode,
-                    onOpen: () => open(),
-                    onSave: () => save(d),
-                    onSaveAs: () => save(d, saveAs: true),
-                    onSchema: editSchema,
-                    onExport: export,
-                    onNavigateMatch: navigateMatch,
-                    onChanged: changed,
-                  ),
+                  if (!d.loading)
+                    DocumentToolbar(
+                      document: d,
+                      language: languageCode,
+                      onOpen: () => open(),
+                      onSave: () => save(d),
+                      onSaveAs: () => save(d, saveAs: true),
+                      onSchema: editSchema,
+                      onExport: export,
+                      onNavigateMatch: navigateMatch,
+                      onChanged: changed,
+                    ),
                   const Divider(height: 1),
                   Expanded(
                     child: KeyedSubtree(
                       key: ObjectKey(d),
-                      child: d.mode == 'raw'
+                      child: d.loading
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                key: Key('file-loading'),
+                              ),
+                            )
+                          : d.mode == 'raw'
                           ? rawView(d)
                           : result == null ||
                                 result.error != null ||
@@ -825,6 +853,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
   );
 
   String status(EditorDocumentController d) {
+    if (d.loading) return tr('Cargando archivo…', 'Loading file…');
     final r = d.result;
     if (d.parsing) return tr('Validando…', 'Validating…');
     if (r?.error != null) {
@@ -848,6 +877,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
   Widget rawView(EditorDocumentController d) => RawEditor(
     document: d,
     showWhitespace: widget.showWhitespace,
+    showMinimap: widget.showMinimap,
     indentWithTabs: widget.indentWithTabs,
     hint: tr(
       'Pega una configuración aquí o abre un archivo…',

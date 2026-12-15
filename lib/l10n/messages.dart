@@ -1,4 +1,16 @@
 const translatedMessages = <String, Map<String, String>>{
+  'Show minimap': {
+    'fr': 'Afficher la minicarte',
+    'pt': 'Mostrar minimapa',
+    'de': 'Minikarte anzeigen',
+    'it': 'Mostra minimappa',
+  },
+  'Loading file…': {
+    'fr': 'Chargement du fichier…',
+    'pt': 'Carregando arquivo…',
+    'de': 'Datei wird geladen…',
+    'it': 'Caricamento del file…',
+  },
   'Show whitespace': {
     'fr': 'Afficher les espaces et tabulations',
     'pt': 'Mostrar espaços em branco',

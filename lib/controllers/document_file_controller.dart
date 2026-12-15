@@ -18,12 +18,11 @@ import 'workspace_controller.dart';
 class DocumentFileController {
   DocumentFileController({
     required this.workspace,
-    required this.canDiscard,
+    required this.ensureDocument,
     required this.confirmReload,
     required this.message,
     required this.changed,
     required this.revealActiveTab,
-    required this.disposeDetached,
     DocumentRepository? files,
     FileDialogService? dialogs,
     this.lastOpenDirectory,
@@ -36,11 +35,10 @@ class DocumentFileController {
   final DocumentRepository files;
   final FileDialogService dialogs;
   final exporter = DocumentExportService();
-  final Future<bool> Function(EditorDocumentController) canDiscard;
+  final void Function() ensureDocument;
   final Future<bool?> Function(EditorDocumentController) confirmReload;
   final void Function(Object) message;
   final void Function() changed, revealActiveTab;
-  final void Function(EditorDocumentController) disposeDetached;
   bool opening = false;
   bool _disposed = false;
   bool get mounted => !_disposed;
@@ -69,82 +67,98 @@ class DocumentFileController {
   }
 
   Future<void> open([List<XFile>? files]) async {
-    if (opening || files != null && files.isEmpty) return;
-    opening = true;
-    final target = doc;
+    if (files != null) {
+      for (final file in files) {
+        if (!mounted) return;
+        try {
+          await openFile(file);
+        } catch (error) {
+          if (mounted) message(error);
+        }
+      }
+      return;
+    }
+    if (opening) return;
     try {
-      if (files != null && await focusOpenFileAsync(files.first.path)) {
-        await _openAdditionalFiles(files.skip(1));
-        return;
+      opening = true;
+      final XFile? selected;
+      try {
+        selected = await dialogs.open(initialDirectory: lastOpenDirectory);
+      } finally {
+        opening = false;
       }
-      // Resolve unsaved changes before showing the native file chooser.
-      if (!await canDiscard(target) || !mounted || target.closed) return;
-      final revision = target.revision;
-      final selected = files == null
-          ? await dialogs.open(initialDirectory: lastOpenDirectory)
-          : files.first;
-      if (selected == null || !mounted || target.closed) return;
-      if (await focusOpenFileAsync(selected.path)) {
-        if (files != null) await _openAdditionalFiles(files.skip(1));
-        return;
-      }
-      final text = await this.files.read(selected);
-      if (!mounted || target.closed) return;
-      // A file watcher can update the document while the chooser is open.
-      if (target.revision != revision &&
-          target.dirty &&
-          !await canDiscard(target)) {
-        return;
-      }
-      if (!mounted || target.closed) return;
-      if (await focusOpenFileAsync(selected.path)) {
-        if (files != null) await _openAdditionalFiles(files.skip(1));
-        return;
-      }
-      if (!mounted || target.closed) return;
-      final index = docs.indexOf(target);
-      if (index < 0) return;
-      final replacement = EditorDocumentController(
-        selected.name,
-        text: text,
-        path: selected.path,
-      );
-      workspace.replace(target, replacement);
-      // Let text fields detach their controllers before disposing the old tab state.
-      disposeDetached(target);
-      if (!Platform.isAndroid) watch(replacement);
-      revealActiveTab();
-      if (files == null && !Platform.isAndroid && selected.path.isNotEmpty) {
+      if (selected == null || !mounted) return;
+      await openFile(selected);
+      if (mounted && !Platform.isAndroid && selected.path.isNotEmpty) {
         final directory = File(selected.path).absolute.parent.path;
         lastOpenDirectory = directory;
         await onOpenDirectory?.call(directory);
-        if (!mounted) return;
       }
-      // Dropping several files replaces the focused tab with the first one.
-      if (files != null) await _openAdditionalFiles(files.skip(1));
     } catch (e) {
-      message(e);
-    } finally {
-      opening = false;
+      if (mounted) message(e);
     }
   }
 
-  Future<void> _openAdditionalFiles(Iterable<XFile> selected) async {
-    for (final file in selected) {
-      if (!mounted) return;
-      if (await focusOpenFileAsync(file.path)) continue;
-      final text = await files.read(file);
-      if (!mounted) return;
-      if (await focusOpenFileAsync(file.path)) continue;
-      if (!mounted) return;
-      final added = workspace.add(
-        untitledLabel: '',
-        name: file.name,
-        text: text,
-        path: file.path,
-      );
-      if (!Platform.isAndroid) watch(added);
+  Future<void> openFile(XFile file, {bool checkType = false}) async {
+    final path = file.path;
+    final existing = docs.indexWhere(
+      (d) => path.isNotEmpty && (d.path == path || d.loadingPath == path),
+    );
+    if (existing >= 0) {
+      workspace.select(existing);
       revealActiveTab();
+      return;
+    }
+    final previous = docs.isEmpty ? null : doc;
+    final pending = workspace.add(
+      untitledLabel: '',
+      name: file.name,
+      loadingPath: path,
+    );
+    revealActiveTab();
+    try {
+      // Resolving aliases can itself involve a network round trip.
+      final duplicate = await workspace.findPath(path);
+      if (!mounted || pending.closed) return;
+      if (duplicate != null && !duplicate.closed) {
+        if (doc == pending) workspace.select(docs.indexOf(duplicate));
+        workspace.remove(pending);
+        revealActiveTab();
+        return;
+      }
+      if (checkType) {
+        final type = await FileSystemEntity.type(path);
+        if (!mounted || pending.closed) return;
+        if (type != FileSystemEntityType.file) {
+          throw FileSystemException(
+            type == FileSystemEntityType.notFound
+                ? 'File not found'
+                : 'Not a regular file',
+            path,
+          );
+        }
+      }
+      final text = await files.read(file);
+      if (!mounted || pending.closed) return;
+      pending.finishLoading(text);
+      if (!Platform.isAndroid && path.isNotEmpty) watch(pending);
+      if (previous != null &&
+          previous.isStarter &&
+          !previous.closed &&
+          !previous.dirty &&
+          previous.path == null &&
+          doc == pending &&
+          pendingSave(previous) == null) {
+        workspace.remove(previous);
+      }
+    } catch (_) {
+      if (!mounted || pending.closed) return;
+      if (doc == pending && previous != null && !previous.closed) {
+        workspace.select(docs.indexOf(previous));
+      }
+      workspace.remove(pending);
+      if (docs.isEmpty) ensureDocument();
+      rethrow;
     }
   }
 
@@ -222,6 +236,7 @@ class DocumentFileController {
     EditorDocumentController document, {
     bool saveAs = false,
   }) async {
+    if (document.loading) return false;
     final previous = _pendingSaves[document];
     final next = () async {
       if (previous != null) await previous;

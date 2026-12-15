@@ -115,7 +115,9 @@ class _VisorConfigAppState extends State<VisorConfigApp> {
       indentWithTabs: settings.indentWithTabs,
       onIndentation: settings.updateIndentation,
       showWhitespace: settings.showWhitespace,
+      showMinimap: settings.showMinimap,
       onWhitespace: settings.updateWhitespace,
+      onMinimap: settings.updateMinimap,
       onSettings: settings.update,
     ),
   );

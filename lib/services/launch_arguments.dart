@@ -27,8 +27,12 @@ Future<LaunchResult> loadLaunchDocuments(
           ? file
           : File('${base.path}${Platform.pathSeparator}${file.path}');
       path = absolute.path;
-      final type = await FileSystemEntity.type(path, followLinks: true);
-      if (type == FileSystemEntityType.file) {
+      // For explicit paths, even stat can block on a remote mount.
+      final deferType =
+          deferFileReads &&
+          (input.kind == LaunchInputKind.file || _looksLikePath(value));
+      final type = deferType ? null : await FileSystemEntity.type(path);
+      if (deferType || type == FileSystemEntityType.file) {
         fileDetected = true;
         documents.add(
           LaunchDocument(

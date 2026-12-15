@@ -54,7 +54,7 @@ Future<void> main(List<String> arguments) async {
       );
     }
   });
-  final launch = await loadLaunchDocuments(plan);
+  final launch = await loadLaunchDocuments(plan, deferFileReads: true);
   final store = SettingsRepository();
   final settings = await store.load();
   await SystemFontService.instance.load(settings.font.family);

@@ -23,10 +23,11 @@ class RawEditor extends StatelessWidget {
     required this.largeNotice,
     this.indentWithTabs = false,
     this.showWhitespace = false,
+    this.showMinimap = false,
   });
   final EditorDocumentController document;
   final String hint, largeNotice;
-  final bool indentWithTabs, showWhitespace;
+  final bool indentWithTabs, showWhitespace, showMinimap;
 
   void insertIndentation({bool newline = false}) {
     final editor = document.editor;
@@ -77,7 +78,25 @@ class RawEditor extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ColoredBox(
     color: CodePalette.of(context).background,
-    child: buildEditor(context),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Scrollbar(
+            controller: document.rawScroll,
+            thumbVisibility: true,
+            notificationPredicate: (event) =>
+                event.metrics.axis == Axis.vertical,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(scrollbars: false),
+              child: buildEditor(context),
+            ),
+          ),
+        ),
+        if (showMinimap) _Minimap(document),
+      ],
+    ),
   );
 
   Widget buildEditor(BuildContext context) {
@@ -189,121 +208,132 @@ class RawEditor extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: math.max(
-                  constraints.maxWidth - 60,
-                  lines.longest *
-                          AppTypography.columnWidth(
-                            context,
-                            defaultEditorFontSize,
-                          ) +
-                      lines.longest * metrics.style.letterSpacing! * scale +
-                      48,
-                ),
-                height: constraints.maxHeight,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    12,
-                    editorTopPadding,
-                    24,
-                    24,
+            child: Scrollbar(
+              controller: document.horizontalScroll,
+              thumbVisibility: true,
+              notificationPredicate: (event) =>
+                  event.metrics.axis == Axis.horizontal,
+              child: SingleChildScrollView(
+                controller: document.horizontalScroll,
+                scrollDirection: Axis.horizontal,
+                child: SizedBox(
+                  width: math.max(
+                    constraints.maxWidth - 60,
+                    lines.longest *
+                            AppTypography.columnWidth(
+                              context,
+                              defaultEditorFontSize,
+                            ) +
+                        lines.longest * metrics.style.letterSpacing! * scale +
+                        48,
                   ),
-                  child: Stack(
-                    children: [
-                      CallbackShortcuts(
-                        bindings: {
-                          const SingleActivator(LogicalKeyboardKey.tab):
-                              insertIndentation,
-                          const SingleActivator(LogicalKeyboardKey.enter): () =>
-                              insertIndentation(newline: true),
-                          const SingleActivator(
-                            LogicalKeyboardKey.numpadEnter,
-                          ): () =>
-                              insertIndentation(newline: true),
-                        },
-                        child: TextField(
-                          key: const Key('json-editor'),
-                          controller: document.editor,
-                          // Whitespace markers need glyph bounds, without
-                          // the extra box that fills the rest of a line.
-                          selectionWidthStyle: showWhitespace
-                              ? BoxWidthStyle.tight
-                              : null,
-                          inputFormatters: [
-                            TextInputFormatter.withFunction((
-                              oldValue,
-                              newValue,
-                            ) {
-                              final selection = oldValue.selection;
-                              if (!oldValue.composing.isCollapsed ||
-                                  !newValue.composing.isCollapsed ||
-                                  !selection.isValid ||
-                                  !selection.isCollapsed ||
-                                  selection.end > oldValue.text.length) {
-                                return newValue;
-                              }
-                              final offset = selection.start;
-                              if (newValue.selection !=
-                                      TextSelection.collapsed(
-                                        offset: offset + 1,
-                                      ) ||
-                                  newValue.text !=
-                                      oldValue.text.replaceRange(
-                                        offset,
-                                        offset,
-                                        '{',
-                                      )) {
-                                return newValue;
-                              }
-                              return newValue.copyWith(
-                                text: newValue.text.replaceRange(
-                                  offset + 1,
-                                  offset + 1,
-                                  '}',
-                                ),
-                              );
-                            }),
-                          ],
-                          focusNode: document.rawFocus,
-                          scrollController: document.rawScroll,
-                          expands: true,
-                          maxLines: null,
-                          minLines: null,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          keyboardType: TextInputType.multiline,
-                          style: metrics.style.copyWith(color: palette.text),
-                          strutStyle: metrics.strut,
-                          decoration: null,
+                  height: constraints.maxHeight,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      12,
+                      editorTopPadding,
+                      24,
+                      24,
+                    ),
+                    child: Stack(
+                      children: [
+                        CallbackShortcuts(
+                          bindings: {
+                            const SingleActivator(LogicalKeyboardKey.tab):
+                                insertIndentation,
+                            const SingleActivator(
+                              LogicalKeyboardKey.enter,
+                            ): () =>
+                                insertIndentation(newline: true),
+                            const SingleActivator(
+                              LogicalKeyboardKey.numpadEnter,
+                            ): () =>
+                                insertIndentation(newline: true),
+                          },
+                          child: TextField(
+                            key: const Key('json-editor'),
+                            controller: document.editor,
+                            // Whitespace markers need glyph bounds, without
+                            // the extra box that fills the rest of a line.
+                            selectionWidthStyle: showWhitespace
+                                ? BoxWidthStyle.tight
+                                : null,
+                            inputFormatters: [
+                              TextInputFormatter.withFunction((
+                                oldValue,
+                                newValue,
+                              ) {
+                                final selection = oldValue.selection;
+                                if (!oldValue.composing.isCollapsed ||
+                                    !newValue.composing.isCollapsed ||
+                                    !selection.isValid ||
+                                    !selection.isCollapsed ||
+                                    selection.end > oldValue.text.length) {
+                                  return newValue;
+                                }
+                                final offset = selection.start;
+                                if (newValue.selection !=
+                                        TextSelection.collapsed(
+                                          offset: offset + 1,
+                                        ) ||
+                                    newValue.text !=
+                                        oldValue.text.replaceRange(
+                                          offset,
+                                          offset,
+                                          '{',
+                                        )) {
+                                  return newValue;
+                                }
+                                return newValue.copyWith(
+                                  text: newValue.text.replaceRange(
+                                    offset + 1,
+                                    offset + 1,
+                                    '}',
+                                  ),
+                                );
+                              }),
+                            ],
+                            focusNode: document.rawFocus,
+                            scrollController: document.rawScroll,
+                            expands: true,
+                            maxLines: null,
+                            minLines: null,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            keyboardType: TextInputType.multiline,
+                            style: metrics.style.copyWith(color: palette.text),
+                            strutStyle: metrics.strut,
+                            decoration: null,
+                          ),
                         ),
-                      ),
-                      if (showWhitespace)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: Builder(
-                              builder: (overlayContext) => CustomPaint(
-                                painter: _WhitespacePainter(
-                                  editorContext: context,
-                                  overlayContext: overlayContext,
-                                  document: document,
-                                  color: palette.whitespace,
-                                  metrics: metrics,
+                        if (showWhitespace)
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Builder(
+                                builder: (overlayContext) => CustomPaint(
+                                  painter: _WhitespacePainter(
+                                    editorContext: context,
+                                    overlayContext: overlayContext,
+                                    document: document,
+                                    color: palette.whitespace,
+                                    metrics: metrics,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      if (text.isEmpty)
-                        IgnorePointer(
-                          child: Text(
-                            hint,
-                            style: metrics.style.copyWith(color: palette.muted),
-                            strutStyle: metrics.strut,
+                        if (text.isEmpty)
+                          IgnorePointer(
+                            child: Text(
+                              hint,
+                              style: metrics.style.copyWith(
+                                color: palette.muted,
+                              ),
+                              strutStyle: metrics.strut,
+                            ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -495,4 +525,116 @@ class LineNumbersPainter extends CustomPainter {
       errorColor != oldDelegate.errorColor ||
       errorBackground != oldDelegate.errorBackground ||
       background != oldDelegate.background;
+}
+
+class _Minimap extends StatelessWidget {
+  const _Minimap(this.document);
+  final EditorDocumentController document;
+
+  @override
+  Widget build(BuildContext context) {
+    final scroll = document.rawScroll;
+    final palette = CodePalette.of(context);
+    return SizedBox(
+      width: MediaQuery.sizeOf(context).width < 600 ? 38 : 80,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          void seek(double y) {
+            if (!scroll.hasClients || constraints.maxHeight <= 0) return;
+            final position = scroll.position;
+            final total = position.maxScrollExtent + position.viewportDimension;
+            final offset =
+                y / constraints.maxHeight * total -
+                position.viewportDimension / 2;
+            scroll.jumpTo(offset.clamp(0.0, position.maxScrollExtent));
+          }
+
+          return MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: GestureDetector(
+              key: const Key('editor-minimap'),
+              onTapDown: (event) => seek(event.localPosition.dy),
+              onVerticalDragUpdate: (event) => seek(event.localPosition.dy),
+              child: ColoredBox(
+                color: palette.gutter,
+                child: CustomPaint(
+                  painter: _MinimapPainter(
+                    document,
+                    palette.muted,
+                    Theme.of(context).colorScheme.primary,
+                  ),
+                  size: Size.infinite,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _MinimapPainter extends CustomPainter {
+  _MinimapPainter(this.document, this.ink, this.accent)
+    : super(repaint: document.rawScroll);
+  final EditorDocumentController document;
+  final Color ink, accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final text = document.editor.text;
+    final large = text.length > 1000000;
+    final segments = large ? document.sourceSegments : null;
+    final count = segments?.length ?? document.lineMetrics.count;
+    final step = size.height / count;
+    final paint = Paint()..color = ink.withValues(alpha: .65);
+    // Sample at most one row per pixel, including for very large documents.
+    final rows = math.min(count, size.height.ceil());
+    final width = (size.width - 6) / 100;
+    for (var i = 0; i < rows; i++) {
+      final index = i * count ~/ rows;
+      final start = segments?[index].start ?? document.lineStarts[index];
+      final end =
+          segments?[index].end ??
+          (index + 1 < count
+              ? document.lineStarts[index + 1] - 1
+              : text.length);
+      var left = start;
+      final limit = math.min(start + 100, end);
+      while (left < limit && text.codeUnitAt(left) <= 32) {
+        left++;
+      }
+      if (left == limit) continue;
+      canvas.drawRect(
+        Rect.fromLTWH(
+          3 + (left - start) * width,
+          index * step,
+          (limit - left) * width,
+          math.min(2.0, size.height / rows),
+        ),
+        paint,
+      );
+    }
+    final scroll = document.rawScroll;
+    if (!scroll.hasClients || !scroll.position.hasContentDimensions) return;
+    final position = scroll.position;
+    final total = position.maxScrollExtent + position.viewportDimension;
+    if (total <= 0) return;
+    final height = math.min(
+      size.height,
+      math.max(4.0, size.height * position.viewportDimension / total),
+    );
+    final top = (position.pixels / total * size.height).clamp(
+      0.0,
+      size.height - height,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(0, top, size.width, height),
+      paint..color = accent.withValues(alpha: .2),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MinimapPainter oldDelegate) => true;
 }

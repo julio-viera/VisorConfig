@@ -19,15 +19,31 @@ import '../utils/source_segments.dart';
 import 'json_editor_controller.dart';
 
 class EditorDocumentController extends ChangeNotifier {
-  EditorDocumentController(this.name, {String text = '', this.path})
-    : savedText = text,
-      editor = JsonEditorController(text: text) {
+  EditorDocumentController(
+    this.name, {
+    String text = '',
+    this.path,
+    this.loadingPath,
+  }) : savedText = text,
+       editor = JsonEditorController(text: text) {
     _lastText = text;
     editor.format = format;
     editor.jsonComments = standard == jsonSchemaWithComments;
     editor.addListener(_changed);
+    if (!loading) validate();
+  }
+  String? loadingPath;
+  bool get loading => loadingPath != null;
+  bool isStarter = false;
+
+  void finishLoading(String text) {
+    path = loadingPath;
+    loadingPath = null;
+    savedText = text;
+    editor.text = text;
     validate();
   }
+
   String name;
   String? path;
   ConfigFormat? formatOverride;
@@ -40,7 +56,9 @@ class EditorDocumentController extends ChangeNotifier {
   final JsonEditorController editor;
   final search = TextEditingController();
   final scroll = ScrollController();
+  final horizontalScroll = ScrollController();
   final rawScroll = ScrollController();
+  final searchFocus = FocusNode();
   final rawFocus = FocusNode();
   final graphTransform = TransformationController();
   String graphRoot = r'$';
@@ -72,6 +90,11 @@ class EditorDocumentController extends ChangeNotifier {
   bool closed = false;
   bool get dirty => editor.text != savedText;
   String _lastText = '';
+  List<int>? _lineStarts;
+  List<int> get lineStarts => _lineStarts ??= [
+    0,
+    for (final newline in '\n'.allMatches(editor.text)) newline.end,
+  ];
   List<SourceSegment>? _segments;
   ({int count, int longest})? _lineMetrics;
   ({int count, int longest}) get lineMetrics {
@@ -103,6 +126,7 @@ class EditorDocumentController extends ChangeNotifier {
   void _changed() {
     if (_lastText == editor.text) return;
     _lastText = editor.text;
+    _lineStarts = null;
     _segments = null;
     _lineMetrics = null;
     editor.format = format;
@@ -334,9 +358,11 @@ class EditorDocumentController extends ChangeNotifier {
     _closeSearchSession();
     watcher?.cancel();
     editor.dispose();
+    searchFocus.dispose();
     rawFocus.dispose();
     search.dispose();
     scroll.dispose();
+    horizontalScroll.dispose();
     rawScroll.dispose();
     tableScroll.dispose();
     graphTransform.dispose();

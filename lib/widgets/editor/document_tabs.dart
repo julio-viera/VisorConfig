@@ -187,6 +187,13 @@ class DocumentTabs extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              if (docs[i].loading)
+                                const SizedBox.square(
+                                  dimension: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
                               action(
                                 Icons.close,
                                 tr('Cerrar', 'Close'),

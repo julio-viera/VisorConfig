@@ -6,6 +6,72 @@ import 'package:visor_config/models/app_settings.dart';
 import 'package:visor_config/widgets/graph/graph_view.dart';
 
 void main() {
+  testWidgets('Ctrl+F focuses and selects the existing query', (tester) async {
+    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpAndSettle();
+    final search = find.byKey(const Key('document-search'));
+    await tester.enterText(search, 'needle');
+    await tester.tap(find.byKey(const Key('json-editor')));
+    await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    final field = tester.widget<TextField>(search);
+    expect(field.focusNode!.hasFocus, isTrue);
+    expect(
+      field.controller!.selection.textInside(field.controller!.text),
+      'needle',
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Repeated Enter keeps search focused and wraps matches', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const Key('json-editor'));
+    final search = find.byKey(const Key('document-search'));
+    await tester.enterText(editor, '["abc","abc","abc"]');
+    await tester.enterText(search, 'abc');
+    for (var i = 0; i < 20 && find.text('1/3').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      );
+    }
+    await tester.pump();
+    expect(find.text('1/3'), findsOneWidget);
+    for (final index in [2, 3, 1, 2]) {
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(find.text('$index/3'), findsOneWidget);
+      expect(tester.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+      expect(
+        tester.widget<TextField>(editor).controller!.selection.start,
+        2 + (index - 1) * 6,
+      );
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Minimap navigates the active editor', (tester) async {
+    await tester.pumpWidget(
+      const VisorConfigApp(initialSettings: AppSettings(showMinimap: true)),
+    );
+    await tester.pumpAndSettle();
+    final editor = find.byKey(const Key('json-editor'));
+    await tester.enterText(editor, List.filled(200, 'abc').join('\n'));
+    await tester.pumpAndSettle();
+    final scroll = tester.widget<TextField>(editor).scrollController!;
+    scroll.jumpTo(0);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('editor-minimap')));
+    await tester.pump();
+    expect(scroll.offset, closeTo(scroll.position.maxScrollExtent / 2, 1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Edits JSON, switches views and preserves independent tabs', (
     tester,
   ) async {

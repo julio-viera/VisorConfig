@@ -27,6 +27,7 @@ void main() {
             theme: ThemeMode.dark,
             language: 'es',
             fontSize: 18,
+            showMinimap: true,
             colorTheme: 'amethyst',
           ),
         ),
@@ -36,6 +37,7 @@ void main() {
       expect(restored.theme, ThemeMode.dark);
       expect(restored.language, 'es');
       expect(restored.fontSize, 18);
+      expect(restored.showMinimap, isTrue);
       expect(restored.colorTheme, 'amethyst');
       expect(
         directory.listSync().whereType<File>().map(

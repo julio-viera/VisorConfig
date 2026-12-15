@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
@@ -8,12 +10,22 @@ import 'package:visor_config/app/visor_config_app.dart';
 import 'package:visor_config/repositories/settings_repository.dart';
 import 'package:visor_config/services/file_dialog_service.dart';
 
+class SlowFile extends XFile {
+  SlowFile() : super('/tmp/slow.json');
+  final ready = Completer<int>();
+  @override
+  Future<int> length() => ready.future;
+  @override
+  Stream<Uint8List> openRead([int? start, int? end]) async* {
+    yield utf8.encode('{"loaded":true}');
+  }
+}
+
 class FakeSelector extends FileSelectorPlatform {
   int opens = 0, saves = 0;
   final initialDirectories = <String?>[];
   XFile? selected;
   String? savePath;
-  Future<void> Function()? beforeOpen;
   @override
   Future<XFile?> openFile({
     List<XTypeGroup>? acceptedTypeGroups,
@@ -22,7 +34,6 @@ class FakeSelector extends FileSelectorPlatform {
   }) async {
     opens++;
     initialDirectories.add(initialDirectory);
-    await beforeOpen?.call();
     return selected;
   }
 
@@ -84,73 +95,83 @@ void main() {
     await tester.pumpAndSettle();
     expect(contents(tester), '{\n  \n}');
   });
-  testWidgets(
-    'Cancel unsaved prompt prevents chooser; cancel chooser retains original document',
-    (tester) async {
-      await tester.pumpWidget(const VisorConfigApp());
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('json-editor')),
-        '{"unsaved":1}',
-      );
-      await tester.tap(find.byTooltip('Open · Ctrl+O'));
-      await tester.pumpAndSettle();
-      expect(selector.opens, 0);
-      expect(find.text('Unsaved changes'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await settle(tester);
-      expect(selector.opens, 0);
-      expect(contents(tester), '{"unsaved":1}');
-      selector.selected = null;
-      await tester.tap(find.byTooltip('Open · Ctrl+O'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Discard'));
-      await settle(tester);
-      expect(selector.opens, 1);
-      expect(contents(tester), '{"unsaved":1}');
-      expect(find.text('● Untitled 1'), findsOneWidget);
-    },
-  );
-  testWidgets(
-    'Save completes before opening chooser and canceled save prevents opening',
-    (tester) async {
-      await tester.pumpWidget(const VisorConfigApp());
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('json-editor')),
-        '{"keep":2}',
-      );
-      await tester.tap(find.byTooltip('Open · Ctrl+O'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Save'));
-      await settle(tester);
-      expect(selector.saves, 1);
-      expect(selector.opens, 0);
-      expect(contents(tester), '{"keep":2}');
-      final directory = await tester.runAsync(
-        () => Directory.systemTemp.createTemp('visor-save-test-'),
-      );
-      selector.savePath = '${directory!.path}/saved.json';
-      selector.beforeOpen = () async {
-        expect(File(selector.savePath!).readAsStringSync(), '{"keep":2}');
-      };
-      await tester.tap(find.byTooltip('Open · Ctrl+O'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Save'));
-      await tester.pump();
-      for (var i = 0; i < 30 && contents(tester) != '{"opened":true}'; i++) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+  testWidgets('Open keeps edited tabs and close still checks unsaved changes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('json-editor')),
+      '{"unsaved":1}',
+    );
+    await tester.tap(find.byTooltip('Open · Ctrl+O'));
+    await settle(tester);
+    expect(contents(tester), '{"opened":true}');
+    await tester.tap(find.text('● Untitled 1'));
+    await tester.pumpAndSettle();
+    expect(contents(tester), '{"unsaved":1}');
+    await tester.tap(find.byTooltip('Close').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(selector.saves, 1);
+    expect(contents(tester), '{"unsaved":1}');
+    selector.selected = null;
+    await tester.tap(find.byTooltip('Open · Ctrl+O'));
+    await settle(tester);
+    expect(contents(tester), '{"unsaved":1}');
+  });
+
+  testWidgets('Finishing a background read leaves the selected tab active', (
+    tester,
+  ) async {
+    final file = SlowFile();
+    selector.selected = file;
+    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open · Ctrl+O'));
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Untitled 1'));
+    await tester.pump();
+    file.ready.complete(15);
+    await settle(tester);
+    expect(contents(tester), '{\n  \n}');
+    await tester.tap(find.text('slow.json'));
+    await tester.pumpAndSettle();
+    expect(contents(tester), '{"loaded":true}');
+  });
+
+  for (final closeEarly in [false, true]) {
+    testWidgets(
+      'Slow open shows progress and handles ${closeEarly ? "close" : "failure"}',
+      (tester) async {
+        final file = SlowFile();
+        selector.selected = file;
+        await tester.pumpWidget(const VisorConfigApp());
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Open · Ctrl+O'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('slow.json'), findsOneWidget);
+        expect(find.byKey(const Key('file-loading')), findsOneWidget);
+        expect(find.byKey(const Key('json-editor')), findsNothing);
+        if (closeEarly) {
+          await tester.tap(find.byTooltip('Close').last);
+          await tester.pumpAndSettle();
+        }
+        file.ready.completeError(const FileSystemException('read failed'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('file-loading')), findsNothing);
+        expect(
+          find.textContaining('read failed'),
+          closeEarly ? findsNothing : findsOneWidget,
         );
-        await tester.pump(const Duration(milliseconds: 50));
-      }
-      expect(selector.opens, 1);
-      expect(contents(tester), '{"opened":true}');
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
-      await tester.runAsync(() => directory.delete(recursive: true));
-    },
-  );
+        expect(contents(tester), '{\n  \n}');
+      },
+    );
+  }
   testWidgets('Open remembers its folder across restart; cancel keeps it', (
     tester,
   ) async {

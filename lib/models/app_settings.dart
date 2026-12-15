@@ -17,9 +17,10 @@ class AppSettings {
     this.lastOpenDirectory,
     this.indentWithTabs = false,
     this.showWhitespace = false,
+    this.showMinimap = false,
   });
   final String? lastOpenDirectory;
-  final bool indentWithTabs, showWhitespace;
+  final bool indentWithTabs, showWhitespace, showMinimap;
   final ThemeMode theme;
   final String language, colorTheme;
   final double fontSize;
@@ -30,6 +31,7 @@ class AppSettings {
     return AppSettings(
       indentWithTabs: json['indentWithTabs'] == true,
       showWhitespace: json['showWhitespace'] == true,
+      showMinimap: json['showMinimap'] == true,
       lastOpenDirectory:
           json['lastOpenDirectory'] is String &&
               (json['lastOpenDirectory'] as String).trim().isNotEmpty
@@ -56,6 +58,7 @@ class AppSettings {
     'version': 1,
     'indentWithTabs': indentWithTabs,
     'showWhitespace': showWhitespace,
+    'showMinimap': showMinimap,
     'theme': theme.name,
     'language': language,
     'fontSize': fontSize,

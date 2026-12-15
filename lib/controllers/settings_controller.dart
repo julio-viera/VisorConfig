@@ -22,6 +22,7 @@ class SettingsController extends ChangeNotifier {
        lastOpenDirectory = initial.lastOpenDirectory,
        indentWithTabs = initial.indentWithTabs,
        showWhitespace = initial.showWhitespace,
+       showMinimap = initial.showMinimap,
        colorTheme = initial.colorTheme {
     var maximized = windowSession?.geometry.maximized;
     windowSession?.onChanged = (geometry) {
@@ -41,7 +42,7 @@ class SettingsController extends ChangeNotifier {
   ThemeMode theme;
   String language, colorTheme;
   double fontSize;
-  bool indentWithTabs, showWhitespace;
+  bool indentWithTabs, showWhitespace, showMinimap;
   FontPreferences font;
   int _fontRevision = 0;
   bool _disposed = false;
@@ -50,6 +51,12 @@ class SettingsController extends ChangeNotifier {
     this.theme = theme;
     this.language = language;
     this.fontSize = fontSize;
+    notifyListeners();
+    persist();
+  }
+
+  void updateMinimap(bool value) {
+    showMinimap = value;
     notifyListeners();
     persist();
   }
@@ -95,6 +102,7 @@ class SettingsController extends ChangeNotifier {
           theme: theme,
           indentWithTabs: indentWithTabs,
           showWhitespace: showWhitespace,
+          showMinimap: showMinimap,
           language: language,
           fontSize: fontSize,
           font: font,

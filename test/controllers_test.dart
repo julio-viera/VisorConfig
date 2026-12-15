@@ -87,7 +87,7 @@ void main() {
       final controller = DocumentFileController(
         workspace: workspace,
         files: repository,
-        canDiscard: (_) async => true,
+        ensureDocument: () {},
         confirmReload: (_) {
           final prompt = Completer<bool?>();
           prompts.add(prompt);
@@ -96,7 +96,6 @@ void main() {
         message: (error) => fail('$error'),
         changed: () {},
         revealActiveTab: () {},
-        disposeDetached: (document) => document.dispose(),
       );
       addTearDown(controller.dispose);
       controller.watch(document);
@@ -138,12 +137,11 @@ void main() {
     final controller = DocumentFileController(
       workspace: workspace,
       files: FailingDocumentRepository(),
-      canDiscard: (_) async => true,
+      ensureDocument: () {},
       confirmReload: (_) async => false,
       message: errors.add,
       changed: () {},
       revealActiveTab: () {},
-      disposeDetached: (document) => document.dispose(),
     );
     addTearDown(controller.dispose);
     expect(await controller.save(document), isFalse);
