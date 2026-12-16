@@ -1,7 +1,7 @@
 import '../../themes/code_palette.dart';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../controllers/editor_document_controller.dart';

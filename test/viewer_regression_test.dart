@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/services/graph_renderer.dart';
 import 'package:visor_config/services/json_parser.dart';
