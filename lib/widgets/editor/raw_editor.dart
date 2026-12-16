@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../controllers/editor_document_controller.dart';
+import 'large_text_editor.dart';
 import '../../models/config_format.dart';
 import '../../themes/app_typography.dart';
 import '../../themes/code_palette.dart';
@@ -14,19 +15,21 @@ export '../../themes/editor_text_metrics.dart' show defaultEditorFontSize;
 
 import 'dart:math' as math;
 
-/// Long documents use a lazy, read-only list; structured editing stays available.
+/// Long documents use a lazy list; structured editing stays available.
 class RawEditor extends StatelessWidget {
   const RawEditor({
     super.key,
     required this.document,
     required this.hint,
     required this.largeNotice,
+    this.onEditSegment,
     this.indentWithTabs = false,
     this.showWhitespace = false,
     this.showMinimap = false,
   });
   final EditorDocumentController document;
   final String hint, largeNotice;
+  final void Function(int start, int end)? onEditSegment;
   final bool indentWithTabs, showWhitespace, showMinimap;
 
   void insertIndentation({bool newline = false}) {
@@ -82,17 +85,19 @@ class RawEditor extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: Scrollbar(
-            controller: document.rawScroll,
-            thumbVisibility: true,
-            notificationPredicate: (event) =>
-                event.metrics.axis == Axis.vertical,
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context)
-                  .copyWith(scrollbars: false),
-              child: buildEditor(context),
-            ),
-          ),
+          child: document.useLineEditor
+              ? LargeTextEditor(key: ObjectKey(document), document: document)
+              : Scrollbar(
+                  controller: document.rawScroll,
+                  thumbVisibility: true,
+                  notificationPredicate: (event) =>
+                      event.metrics.axis == Axis.vertical,
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(context)
+                        .copyWith(scrollbars: false),
+                    child: buildEditor(context),
+                  ),
+                ),
         ),
         if (showMinimap) _Minimap(document),
       ],
@@ -102,13 +107,13 @@ class RawEditor extends StatelessWidget {
   Widget buildEditor(BuildContext context) {
     final palette = CodePalette.of(context);
     final errorLine = document.parseErrorLine;
-    final text = document.editor.text;
+    final text = document.rawText;
     final scale =
         MediaQuery.textScalerOf(context).scale(defaultEditorFontSize) /
         defaultEditorFontSize;
     final metrics = EditorTextMetrics(context);
     final lineHeight = metrics.lineHeight;
-    if (text.length > 1000000) {
+    if (document.paginated || text.length > 1000000) {
       final segments = document.sourceSegments;
       return Column(
         children: [
@@ -119,27 +124,41 @@ class RawEditor extends StatelessWidget {
               itemExtent: lineHeight,
               itemCount: segments.length,
               itemBuilder: (_, index) {
-                final highlighted = document.matches.any(
-                  (m) =>
-                      m.start <= segments[index].end &&
-                      m.end >= segments[index].start,
-                );
+                final row = segments[index];
+                final selected = document.paged?.selection;
+                final highlighted = selected != null
+                    ? selected.start < row.end && selected.end > row.start
+                    : document.matches.any(
+                        (m) => m.start <= row.end && m.end >= row.start,
+                      );
                 return Row(
                   children: [
+                    if (onEditSegment != null)
+                      SizedBox(
+                        width: 28,
+                        height: lineHeight,
+                        child: IconButton(
+                          key: ValueKey('edit-segment-$index'),
+                          padding: EdgeInsets.zero,
+                          iconSize: 15,
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () => onEditSegment!(row.start, row.end),
+                        ),
+                      ),
                     SizedBox(
                       width: 64,
                       child: Text(
-                        '${segments[index].line}  ',
+                        '${row.line}  ',
                         textAlign: TextAlign.right,
                         strutStyle: metrics.strut,
                         style: metrics.style.copyWith(
-                          color: segments[index].line == errorLine
+                          color: row.line == errorLine
                               ? palette.error
                               : palette.muted,
-                          fontWeight: segments[index].line == errorLine
+                          fontWeight: row.line == errorLine
                               ? FontWeight.bold
                               : FontWeight.normal,
-                          backgroundColor: segments[index].line == errorLine
+                          backgroundColor: row.line == errorLine
                               ? palette.errorBackground
                               : palette.gutter,
                         ),
@@ -151,12 +170,43 @@ class RawEditor extends StatelessWidget {
                             ? Theme.of(context).colorScheme.tertiaryContainer
                             : null,
                         child: SingleChildScrollView(
+                          key: ValueKey((
+                            document.paged?.index,
+                            index,
+                            selected?.start,
+                          )),
                           scrollDirection: Axis.horizontal,
-                          child: Text(
-                            text.substring(
-                              segments[index].start,
-                              segments[index].end,
-                            ),
+                          child: Text.rich(
+                            highlighted && selected != null
+                                ? TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: text.substring(
+                                          row.start,
+                                          math.max(row.start, selected.start),
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: text.substring(
+                                          math.max(row.start, selected.start),
+                                          math.min(row.end, selected.end),
+                                        ),
+                                        style: const TextStyle(
+                                          color: Colors.black,
+                                          backgroundColor: Colors.amber,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: text.substring(
+                                          math.min(row.end, selected.end),
+                                          row.end,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : TextSpan(
+                                    text: text.substring(row.start, row.end),
+                                  ),
                             strutStyle: metrics.strut,
                             style: metrics.style.copyWith(
                               color: palette.text,
@@ -583,8 +633,8 @@ class _MinimapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final text = document.editor.text;
-    final large = text.length > 1000000;
+    final text = document.rawText;
+    final large = document.paginated || text.length > 1000000;
     final segments = large ? document.sourceSegments : null;
     final count = segments?.length ?? document.lineMetrics.count;
     final step = size.height / count;

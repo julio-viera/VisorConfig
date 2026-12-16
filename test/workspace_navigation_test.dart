@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/widgets/graph/graph_view.dart';
 
+import 'package:re_editor/re_editor.dart';
+
 import 'widget_helpers.dart';
 
 final _search = find.byKey(const Key('document-search'));
@@ -20,6 +22,65 @@ Future<void> _enter(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Large editor supports multiline selection, undo and real error locations',
+    (tester) async {
+      final body = '${' ' * 100}\n' * 10000;
+      final text = '[\r\n1,\r\n2,\r\n${body}3]';
+      await tester.openDocument(text);
+      final d = tester.document;
+      final code = tester
+          .widget<CodeEditor>(find.byType(CodeEditor))
+          .controller!;
+      code.replaceSelection(
+        '4,\n5,',
+        const CodeLineSelection(
+          baseIndex: 1,
+          baseOffset: 0,
+          extentIndex: 2,
+          extentOffset: 2,
+        ),
+      );
+      await tester.waitForDocument();
+      expect(d.editor.text == '[\r\n4,\r\n5,\r\n${body}3]', isTrue);
+      code.undo();
+      expect(d.editor.text == text, isTrue);
+      code.redo();
+      expect(d.editor.text.startsWith('[\r\n4,\r\n5,'), isTrue);
+      code.replaceSelection(
+        '!',
+        const CodeLineSelection.collapsed(index: 10003, offset: 0),
+      );
+      await tester.waitForDocument();
+      expect(d.parseErrorLine, 10004);
+      expect(find.textContaining('Line 10004, column 1'), findsOneWidget);
+      code.undo();
+      await tester.waitForDocument();
+      expect(d.result!.valid, isTrue);
+      d.rawFocus.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(d.searchFocus.hasFocus, isTrue);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Resource limits do not mark a line as invalid', (tester) async {
+    await tester.openDocument('[]');
+    final d = tester.document;
+    d.editor.text = '${'[' * 300}0${']' * 300}';
+    await tester.waitForDocument();
+    expect(d.result!.error, contains('limit'));
+    expect(d.parseErrorLine, isNull);
+    expect(
+      find.text('Document exceeds the depth or node limit'),
+      findsOneWidget,
+    );
+  });
+
   for (final view in ['Tree', 'Table', 'Graph']) {
     testWidgets('Enter reveals distant $view matches and wraps to the first', (
       tester,
@@ -106,12 +167,13 @@ void main() {
   );
 
   testWidgets(
-    'Large read-only document supports minimap drag and match navigation',
+    'Large editable document supports minimap drag and match navigation',
     (tester) async {
       final text = '["target",\n${(' ' * 100 + '\n') * 10000}"target"]';
       await tester.openDocument(text, minimap: true);
-      expect(find.byKey(const Key('json-editor')), findsNothing);
-      expect(find.textContaining('Raw is read-only'), findsOneWidget);
+      final code = tester
+          .widget<CodeEditor>(find.byType(CodeEditor))
+          .controller!;
       final map = find.byKey(const Key('editor-minimap'));
       final scroll = tester.document.rawScroll;
       final rect = tester.getRect(map);
@@ -130,7 +192,8 @@ void main() {
       await tester.waitForWidget(find.text('1/2'));
       await _enter(tester);
       expect(scroll.offset, scroll.position.maxScrollExtent);
-      expect(find.text('"target"]'), findsOneWidget);
+      expect(code.selection.baseIndex, 10001);
+      expect(code.selectedText, 'target');
       await _enter(tester);
       expect(scroll.offset, 0);
     },

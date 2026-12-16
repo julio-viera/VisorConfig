@@ -48,6 +48,7 @@ dependencies:
   url_launcher: ^6.3.3
   window_manager: ^0.5.2
   screen_retriever: ^0.2.2
+  re_editor: ^0.10.0
 
 dev_dependencies:
   file_selector_platform_interface: ^2.7.0

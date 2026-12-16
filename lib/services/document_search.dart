@@ -39,7 +39,9 @@ List<JsonNode> searchNodes(
       .where(
         (n) =>
             n.label.toLowerCase().contains(query.toLowerCase()) ||
-            n.preview.toLowerCase().contains(query.toLowerCase()),
+            (n.value is String ? n.value as String : n.preview)
+                .toLowerCase()
+                .contains(query.toLowerCase()),
       )
       .take(limit)
       .toList();

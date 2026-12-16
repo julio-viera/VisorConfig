@@ -14,12 +14,14 @@ class WorkspaceStatusBar extends StatelessWidget {
     required this.valid,
     required this.hasError,
     required this.characters,
+    this.fileBytes,
     required this.language,
     required this.onAbout,
   });
   final String status, language;
   final bool parsing, saving, valid, hasError;
   final int characters;
+  final int? fileBytes;
   final VoidCallback onAbout;
 
   @override
@@ -89,7 +91,9 @@ class WorkspaceStatusBar extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
                   Text(
-                    '$characters ${strings.tr('caracteres', 'characters')}',
+                    fileBytes != null
+                        ? '${(fileBytes! / (1024 * 1024)).toStringAsFixed(1)} MiB'
+                        : '$characters ${strings.tr('caracteres', 'characters')}',
                     key: const Key('character-count'),
                     style: TextStyle(fontSize: 11, color: palette.muted),
                   ),
@@ -101,7 +105,9 @@ class WorkspaceStatusBar extends StatelessWidget {
                     )
                   else
                     Icon(
-                      parsing
+                      fileBytes != null
+                          ? Icons.lock_outline
+                          : parsing
                           ? Icons.hourglass_empty
                           : valid
                           ? Icons.check_circle_outline

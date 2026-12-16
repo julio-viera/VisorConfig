@@ -144,6 +144,17 @@ void main() {
       expect(diffJson([1, 2], [1, 3, 4]), hasLength(2));
     },
   );
+  test('Sparse rows seek into long lines, short lines and trailing blanks', () {
+    final text = '${'a' * 4095}😀${'b' * 1100000}\n${'x\n' * 300}';
+    final rows = splitSource(text);
+    expect(rows.first.end, 4095);
+    expect(rowForOffset(rows, 4095), 1);
+    expect(rows[rowForOffset(rows, 800000)].line, 1);
+    expect(rows.last.line, 302);
+    expect(rows.last.start, text.length);
+    expect(rows[rows.length - 2].start, text.length - 2);
+    expect(rowForOffset(rows, text.length), rows.length - 1);
+  });
   test('Segments minified files without splitting surrogate pairs', () {
     final text = '${'a' * 4095}😀b\nlast';
     final segments = splitSource(text);

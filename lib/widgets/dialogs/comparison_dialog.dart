@@ -298,6 +298,13 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
                   final row = rows[i];
                   final text = left ? row.left : row.right;
                   final number = left ? row.leftNumber : row.rightNumber;
+                  final continuation =
+                      i > 0 &&
+                      number != null &&
+                      number ==
+                          (left
+                              ? rows[i - 1].leftNumber
+                              : rows[i - 1].rightNumber);
                   final highlight = row.changed && text != null;
                   final background = highlight
                       ? (left
@@ -310,7 +317,7 @@ class _ComparisonDialogState extends State<ComparisonDialog> {
                       : null;
                   return Container(
                     key: ValueKey(
-                      '${left ? 'left' : 'right'}-line-${number ?? 'blank-$i'}',
+                      '${left ? 'left' : 'right'}-line-${continuation ? 'continued-$i' : number ?? 'blank-$i'}',
                     ),
                     color: background,
                     child: Row(

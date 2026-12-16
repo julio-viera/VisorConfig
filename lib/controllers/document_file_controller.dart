@@ -2,6 +2,7 @@ import '../themes/code_palette.dart';
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
@@ -13,6 +14,10 @@ import '../services/document_export_service.dart';
 import '../services/file_dialog_service.dart';
 import 'editor_document_controller.dart';
 import 'workspace_controller.dart';
+
+Future<Uint8List> _encodeFile(String text) async => text.length > 1000000
+    ? Isolate.run(() => utf8.encode(text))
+    : utf8.encode(text);
 
 /// Coordinates file workflows; the screen provides user decisions and feedback.
 class DocumentFileController {
@@ -138,10 +143,12 @@ class DocumentFileController {
           );
         }
       }
-      final text = await files.read(file);
+      final opened = await files.open(file);
       if (!mounted || pending.closed) return;
-      pending.finishLoading(text);
-      if (!Platform.isAndroid && path.isNotEmpty) watch(pending);
+      pending.finishLoading(opened.text, pages: opened.pages);
+      if (opened.pages == null && !Platform.isAndroid && path.isNotEmpty) {
+        watch(pending);
+      }
       if (previous != null &&
           previous.isStarter &&
           !previous.closed &&
@@ -160,6 +167,19 @@ class DocumentFileController {
       if (docs.isEmpty) ensureDocument();
       rethrow;
     }
+  }
+
+  Future<void> enableEditing(EditorDocumentController d) async {
+    final pages = d.paged;
+    if (pages == null || pages.busy) return;
+    final text = await pages.loadFull(files);
+    if (!mounted || d.closed || d.paged != pages) return;
+    if (text == null) {
+      if (pages.error != null) message(pages.error!);
+      return;
+    }
+    d.enableEditing(text);
+    if (!Platform.isAndroid && (d.path?.isNotEmpty ?? false)) watch(d);
   }
 
   void watch(EditorDocumentController d) {
@@ -195,7 +215,9 @@ class DocumentFileController {
         if (!mounted || d.closed) return;
         if (d.path != queuedPath || pendingSave(d) != null) continue;
         try {
-          final text = await files.readPath(queuedPath);
+          final text = d.expandedFile
+              ? await files.readFull(XFile(queuedPath))
+              : await files.readPath(queuedPath);
           if (!mounted ||
               d.closed ||
               d.path != queuedPath ||
@@ -236,7 +258,7 @@ class DocumentFileController {
     EditorDocumentController document, {
     bool saveAs = false,
   }) async {
-    if (document.loading) return false;
+    if (document.loading || document.paged != null) return false;
     final previous = _pendingSaves[document];
     final next = () async {
       if (previous != null) await previous;
@@ -262,7 +284,7 @@ class DocumentFileController {
         final name = _suggestedName(d);
         final uri = await dialogs.saveAndroid(
           fileName: name,
-          bytes: Uint8List.fromList(utf8.encode(text)),
+          bytes: await _encodeFile(text),
           mimeType: _mimeType(d.format.name),
         );
         if (uri == null) return false;
@@ -284,7 +306,7 @@ class DocumentFileController {
       path = await dialogs.authorizeSavePath(path);
       if (path == null) return false;
       final text = d.editor.text;
-      await files.write(path, utf8.encode(text));
+      await files.write(path, await _encodeFile(text));
       if (d.closed) return true;
       d.savedText = text;
       d.path = path;
@@ -350,6 +372,7 @@ class DocumentFileController {
         kind,
         palette: palette,
         nativeValue: result.nativeValue,
+        sourceLength: d.editor.text.length,
         radial: d.mode == 'radial',
         diagram: d.mode == 'diagram',
       );

@@ -1,4 +1,52 @@
 const translatedMessages = <String, Map<String, String>>{
+  'Read-only · Line numbers restart on each page': {
+    'fr': 'Lecture seule · Numérotation des lignes par page',
+    'pt': 'Somente leitura · Numeração de linhas por página',
+    'de': 'Schreibgeschützt · Zeilennummern beginnen auf jeder Seite neu',
+    'it': 'Sola lettura · Numerazione delle righe per pagina',
+  },
+  'Search · Enter': {
+    'fr': 'Rechercher · Entrée',
+    'pt': 'Buscar · Enter',
+    'de': 'Suchen · Enter',
+    'it': 'Cerca · Invio',
+  },
+  'Document exceeds the depth or node limit': {
+    'fr': 'Le document dépasse la limite de profondeur ou de nœuds',
+    'pt': 'O documento excede o limite de profundidade ou de nós',
+    'de': 'Das Dokument überschreitet die maximale Tiefe oder Knotenzahl',
+    'it': 'Il documento supera il limite di profondità o di nodi',
+  },
+  'Read-only': {
+    'fr': 'Lecture seule',
+    'pt': 'Somente leitura',
+    'de': 'Schreibgeschützt',
+    'it': 'Sola lettura',
+  },
+  'Next page': {
+    'fr': 'Page suivante',
+    'pt': 'Próxima página',
+    'de': 'Nächste Seite',
+    'it': 'Pagina successiva',
+  },
+  'Previous page': {
+    'fr': 'Page précédente',
+    'pt': 'Página anterior',
+    'de': 'Vorherige Seite',
+    'it': 'Pagina precedente',
+  },
+  'Last page': {
+    'fr': 'Dernière page',
+    'pt': 'Última página',
+    'de': 'Letzte Seite',
+    'it': 'Ultima pagina',
+  },
+  'First page': {
+    'fr': 'Première page',
+    'pt': 'Primeira página',
+    'de': 'Erste Seite',
+    'it': 'Prima pagina',
+  },
   'Show minimap': {
     'fr': 'Afficher la minicarte',
     'pt': 'Mostrar minimapa',
@@ -348,11 +396,29 @@ const translatedMessages = <String, Map<String, String>>{
     "it": "Mantieni",
   },
   "Language": {"fr": "Langue", "pt": "Idioma", "de": "Sprache", "it": "Lingua"},
-  "Large document: Raw is read-only. Edit nodes in Tree, Graph or Table.": {
-    "fr": "Document volumineux : Texte en lecture seule. Modifiez les nœuds dans Arbre, Graphe ou Tableau.",
-    "pt": "Documento grande: Texto somente para leitura. Edite os nós em Árvore, Grafo ou Tabela.",
-    "de": "Großes Dokument: Text ist schreibgeschützt. Knoten in Baum, Graph oder Tabelle bearbeiten.",
-    "it": "Documento grande: Testo in sola lettura. Modifica i nodi in Albero, Grafo o Tabella.",
+  'Editing available up to 256 MiB': {
+    'fr': 'Modification disponible jusqu’à 256 Mio',
+    'pt': 'Edição disponível até 256 MiB',
+    'de': 'Bearbeitung bis 256 MiB verfügbar',
+    'it': 'Modifica disponibile fino a 256 MiB',
+  },
+  'Enable editing and views': {
+    'fr': 'Activer la modification et les vues',
+    'pt': 'Ativar edição e visualizações',
+    'de': 'Bearbeitung und Ansichten aktivieren',
+    'it': 'Abilita modifica e viste',
+  },
+  'Edit section': {
+    'fr': 'Modifier le fragment',
+    'pt': 'Editar trecho',
+    'de': 'Abschnitt bearbeiten',
+    'it': 'Modifica sezione',
+  },
+  'Use the pencil to edit a section of the document.': {
+    'fr': 'Utilisez le crayon pour modifier un fragment du document.',
+    'pt': 'Use o lápis para editar um trecho do documento.',
+    'de': 'Mit dem Stift können Sie einen Abschnitt des Dokuments bearbeiten.',
+    'it': 'Usa la matita per modificare una sezione del documento.',
   },
   "Light": {"fr": "Clair", "pt": "Claro", "de": "Hell", "it": "Chiaro"},
   "Line": {"fr": "Ligne", "pt": "Linha", "de": "Zeile", "it": "Riga"},

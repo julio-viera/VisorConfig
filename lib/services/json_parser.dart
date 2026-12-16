@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:json_schema/json_schema.dart';
 
 import '../models/config_format.dart';
+import '../models/document_limits.dart';
 import '../models/json_document.dart';
 import 'config_parser.dart';
 import 'key_value_config.dart';
@@ -11,7 +12,7 @@ import '../models/json_standard.dart';
 ParseResult parseDocument(Map<String, String> request) {
   var text = request['text']!;
   final format = ConfigFormat.values.byName(request['format'] ?? 'json');
-  if (text.length > 32 * 1024 * 1024) {
+  if (text.length > editableFileBytes) {
     return ParseResult(
       format: format,
       error: 'Document exceeds the size limit',
@@ -34,7 +35,7 @@ ParseResult parseDocument(Map<String, String> request) {
       if (scanner.pos != text.length) scanner.invalid();
     } on _JsonSyntax {
       // Retain Dart's existing syntax diagnostics and document offsets.
-      _checkStructure(text);
+      _checkStructure(text, maxNodes: nodeLimit(text.length));
       jsonDecode(text);
       rethrow;
     }
@@ -74,7 +75,7 @@ ParseResult parseDocument(Map<String, String> request) {
 void _checkStructure(
   String source, {
   int maxDepth = 256,
-  int maxNodes = 100000,
+  required int maxNodes,
 }) {
   var depth = 0, nodes = 1;
   var quoted = false;
@@ -94,11 +95,7 @@ void _checkStructure(
         nodes++;
       }
       if (depth > maxDepth || nodes > maxNodes) {
-        throw FormatException(
-          'Document exceeds the depth or node limit',
-          source,
-          i,
-        );
+        throw const FormatException('Document exceeds the depth or node limit');
       }
     }
   }
@@ -151,14 +148,17 @@ class _JsonSyntax extends FormatException {
 }
 
 class _Scanner {
-  _Scanner(this.text);
+  _Scanner(this.text) : maxNodes = nodeLimit(text.length);
+  final int maxNodes;
   final String text;
   int pos = 0;
   int _structuralNodes = 1;
   final nodes = <JsonNode>[];
   final issues = <String>[];
   void ws() {
-    while (pos < text.length && ' \n\r\t'.contains(text[pos])) {
+    while (pos < text.length) {
+      final unit = text.codeUnitAt(pos);
+      if (unit != 32 && unit != 10 && unit != 13 && unit != 9) break;
       pos++;
     }
   }
@@ -175,9 +175,9 @@ class _Scanner {
   void string() {
     expect('"');
     while (pos < text.length) {
-      if (text[pos] == '\\') {
+      if (text.codeUnitAt(pos) == 92) {
         pos += 2;
-      } else if (text[pos++] == '"') {
+      } else if (text.codeUnitAt(pos++) == 34) {
         return;
       }
     }
@@ -193,12 +193,8 @@ class _Scanner {
   }
 
   void _countStructure(int depth) {
-    if (++_structuralNodes > 100000 || depth > 256) {
-      throw FormatException(
-        'Document exceeds the depth or node limit',
-        text,
-        pos,
-      );
+    if (++_structuralNodes > maxNodes || depth > 256) {
+      throw const FormatException('Document exceeds the depth or node limit');
     }
   }
 
@@ -210,12 +206,8 @@ class _Scanner {
     int parent,
   ) {
     ws();
-    if (depth > 256 || nodes.length >= 100000) {
-      throw FormatException(
-        'Document exceeds the depth or node limit',
-        text,
-        pos,
-      );
+    if (depth > 256 || nodes.length >= maxNodes) {
+      throw const FormatException('Document exceeds the depth or node limit');
     }
     final start = pos, index = nodes.length;
     nodes.add(JsonNode(path, label, start, start, depth, parent, null));

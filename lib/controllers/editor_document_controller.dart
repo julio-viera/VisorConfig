@@ -14,8 +14,10 @@ import '../services/document_search.dart';
 import '../services/json_parser.dart';
 import '../services/key_value_config.dart';
 import '../services/isolate_job.dart';
+import '../services/paged_file.dart';
 import '../utils/document_export.dart';
 import '../utils/source_segments.dart';
+import 'paged_document_controller.dart';
 import 'json_editor_controller.dart';
 
 class EditorDocumentController extends ChangeNotifier {
@@ -36,9 +38,29 @@ class EditorDocumentController extends ChangeNotifier {
   bool get loading => loadingPath != null;
   bool isStarter = false;
 
-  void finishLoading(String text) {
+  PagedDocumentController? paged;
+  String get rawText => paged?.text ?? editor.text;
+  bool get paginated => paged != null;
+
+  bool expandedFile = false;
+
+  void enableEditing(String text) {
+    paged!.dispose();
+    paged = null;
+    expandedFile = true;
+    savedText = text;
+    editor.text = text;
+    validate();
+  }
+
+  void finishLoading(String text, {PagedFile? pages}) {
     path = loadingPath;
     loadingPath = null;
+    if (pages != null) {
+      paged = PagedDocumentController(pages, text);
+      notifyListeners();
+      return;
+    }
     savedText = text;
     editor.text = text;
     validate();
@@ -90,11 +112,43 @@ class EditorDocumentController extends ChangeNotifier {
   bool closed = false;
   bool get dirty => editor.text != savedText;
   String _lastText = '';
+  static const maxLineLength = 65536;
+  bool get useLineEditor =>
+      !paginated &&
+      editor.text.length > 1000000 &&
+      (_canEditLines ??= lineMetrics.longest <= maxLineLength);
+  bool? _canEditLines;
   List<int>? _lineStarts;
-  List<int> get lineStarts => _lineStarts ??= [
-    0,
-    for (final newline in '\n'.allMatches(editor.text)) newline.end,
-  ];
+  List<int> get lineStarts => _lineStarts ??= _indexLines(editor.text);
+
+  List<int> _indexLines(String text) {
+    final starts = [0];
+    if (text.contains('\r')) {
+      for (final match in RegExp(r'\r\n?|\n').allMatches(text)) {
+        starts.add(match.end);
+      }
+    } else {
+      for (var i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) {
+        starts.add(i + 1);
+      }
+    }
+    return starts;
+  }
+
+  int lineAt(int offset) {
+    final starts = lineStarts;
+    var low = 0, high = starts.length;
+    while (low + 1 < high) {
+      final mid = (low + high) ~/ 2;
+      if (starts[mid] <= offset) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
   List<SourceSegment>? _segments;
   ({int count, int longest})? _lineMetrics;
   ({int count, int longest}) get lineMetrics {
@@ -115,12 +169,18 @@ class EditorDocumentController extends ChangeNotifier {
   }
 
   List<SourceSegment> get sourceSegments =>
-      _segments ??= splitSource(editor.text);
+      paged?.segments ?? (_segments ??= splitSource(editor.text));
   int? get parseErrorLine {
     final parsed = result;
     if (parsing || parsed?.error == null || parsed?.offset == null) return null;
     final offset = parsed!.offset!.clamp(0, editor.text.length);
-    return '\n'.allMatches(editor.text.substring(0, offset)).length + 1;
+    return lineAt(offset) + 1;
+  }
+
+  void applyLineEdit(String text, {required bool hasLongLine}) {
+    editor.text = text;
+    // Only the changed lines can exceed the editor layout budget.
+    _canEditLines = !hasLongLine;
   }
 
   void _changed() {
@@ -129,6 +189,7 @@ class EditorDocumentController extends ChangeNotifier {
     _lineStarts = null;
     _segments = null;
     _lineMetrics = null;
+    _canEditLines = null;
     editor.format = format;
     editor.jsonComments = standard == jsonSchemaWithComments;
     revision++;
@@ -142,7 +203,10 @@ class EditorDocumentController extends ChangeNotifier {
     matches = [];
     parsing = true;
     timer?.cancel();
-    timer = Timer(const Duration(milliseconds: 300), validate);
+    timer = Timer(
+      Duration(milliseconds: editor.text.length > 1000000 ? 800 : 300),
+      validate,
+    );
     notifyListeners();
   }
 
@@ -160,7 +224,7 @@ class EditorDocumentController extends ChangeNotifier {
       'format': editor.format.name,
       'standard': standard,
       'schema': schema,
-    }, const Duration(seconds: 10));
+    }, Duration(seconds: editor.text.length > 1000000 ? 60 : 10));
     _validation = job;
     try {
       final parsed = await job.result;
@@ -352,6 +416,7 @@ class EditorDocumentController extends ChangeNotifier {
   @override
   void dispose() {
     closed = true;
+    paged?.dispose();
     timer?.cancel();
     _searchTimer?.cancel();
     _validation?.cancel();

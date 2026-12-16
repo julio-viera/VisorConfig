@@ -16,6 +16,7 @@ import '../l10n/app_strings.dart';
 import '../models/config_format.dart';
 import '../models/font_preferences.dart';
 import '../models/json_document.dart';
+import '../utils/source_segments.dart';
 import '../models/launch_request.dart';
 import '../services/graph_renderer.dart';
 import '../themes/code_palette.dart';
@@ -28,6 +29,7 @@ import '../widgets/editor/document_tabs.dart';
 import '../widgets/editor/document_toolbar.dart';
 import '../widgets/editor/graph_document_view.dart';
 import '../widgets/editor/raw_editor.dart';
+import '../widgets/editor/paged_document_view.dart';
 import '../widgets/editor/table_document_view.dart';
 import '../widgets/editor/tree_document_view.dart';
 import '../widgets/workspace_status_bar.dart';
@@ -380,11 +382,58 @@ class _WorkspaceState extends State<WorkspaceScreen>
     ),
   );
 
+  Future<void> editSegment(
+    EditorDocumentController d,
+    int start,
+    int end,
+  ) async {
+    final original = d.editor.text;
+    final initial = original.substring(start, end);
+    final replacement = await showDialog<String>(
+      context: context,
+      builder: (_) => JsonInputDialog(
+        title: tr('Editar fragmento', 'Edit section'),
+        initialText: initial,
+        validateSyntax: false,
+        cancelLabel: tr('Cancelar', 'Cancel'),
+        applyLabel: tr('Aplicar', 'Apply'),
+      ),
+    );
+    if (replacement == null || replacement == initial || d.closed) return;
+    if (original != d.editor.text) {
+      message(
+        tr(
+          'El documento cambió; vuelve a abrir el editor del nodo.',
+          'Document changed; reopen the node editor.',
+        ),
+      );
+      return;
+    }
+    d.editor.text = original.replaceRange(start, end, replacement);
+  }
+
   Future<void> editNode(JsonNode node) async {
     final d = doc;
     final revision = d.revision;
     final result = d.result;
     if (result == null || result.byPath[node.path] != node) return;
+    if (node.end - node.start > 1000000) {
+      setState(() => d.mode = 'raw');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || d.closed || !d.rawScroll.hasClients) return;
+        if (d.useLineEditor) {
+          d.editor.selection = TextSelection.collapsed(offset: node.start);
+          d.rawFocus.requestFocus();
+          return;
+        }
+        final index = rowForOffset(d.sourceSegments, node.start);
+        final height = EditorTextMetrics(context).lineHeight;
+        d.rawScroll.jumpTo(
+          (index * height).clamp(0.0, d.rawScroll.position.maxScrollExtent),
+        );
+      });
+      return;
+    }
     final format = result.format;
     final String initial;
     try {
@@ -539,9 +588,9 @@ class _WorkspaceState extends State<WorkspaceScreen>
         curve: Curves.easeOut,
       );
     }
-    if (d.mode == 'raw' && d.rawScroll.hasClients) {
+    if (d.mode == 'raw' && !d.useLineEditor && d.rawScroll.hasClients) {
       final line = d.editor.text.length > 1000000
-          ? d.sourceSegments.indexWhere((segment) => segment.end >= node.start)
+          ? rowForOffset(d.sourceSegments, node.start)
           : '\n'.allMatches(d.editor.text.substring(0, node.start)).length;
       final height = EditorTextMetrics(context).lineHeight;
       d.rawScroll.animateTo(
@@ -771,7 +820,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                         ],
                       ),
                     ),
-                  if (!d.loading)
+                  if (!d.loading && !d.paginated)
                     DocumentToolbar(
                       document: d,
                       language: languageCode,
@@ -792,6 +841,15 @@ class _WorkspaceState extends State<WorkspaceScreen>
                               child: CircularProgressIndicator(
                                 key: Key('file-loading'),
                               ),
+                            )
+                          : d.paginated
+                          ? PagedDocumentView(
+                              onEnableEditing: () =>
+                                  fileController.enableEditing(d),
+                              document: d,
+                              language: languageCode,
+                              onOpen: () => open(),
+                              showMinimap: widget.showMinimap,
                             )
                           : d.mode == 'raw'
                           ? rawView(d)
@@ -837,6 +895,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                     valid: result?.valid == true,
                     hasError: hasError,
                     characters: d.editor.text.length,
+                    fileBytes: d.paged?.source.length,
                     language: languageCode,
                     onAbout: about,
                   ),
@@ -857,13 +916,16 @@ class _WorkspaceState extends State<WorkspaceScreen>
   );
 
   String status(EditorDocumentController d) {
+    if (d.paginated) return tr('Solo lectura', 'Read-only');
     if (d.loading) return tr('Cargando archivo…', 'Loading file…');
     final r = d.result;
     if (d.parsing) return tr('Validando…', 'Validating…');
     if (r?.error != null) {
-      final offset = (r!.offset ?? 0).clamp(0, d.editor.text.length);
-      final before = d.editor.text.substring(0, offset);
-      return '${tr('Línea', 'Line')} ${'\n'.allMatches(before).length + 1}, ${tr('columna', 'column')} ${offset - before.lastIndexOf('\n')}: ${AppStrings(languageCode).error(r.error!)}';
+      if (r!.offset == null) return AppStrings(languageCode).error(r.error!);
+      final offset = r.offset!.clamp(0, d.editor.text.length);
+      final line = d.lineAt(offset);
+      final column = offset - d.lineStarts[line] + 1;
+      return '${tr('Línea', 'Line')} ${line + 1}, ${tr('columna', 'column')} $column: ${AppStrings(languageCode).error(r.error!)}';
     }
     if (r == null) return '';
     if (r.issues.isNotEmpty) return r.issues.join(' · ');
@@ -887,9 +949,10 @@ class _WorkspaceState extends State<WorkspaceScreen>
       'Pega una configuración aquí o abre un archivo…',
       'Paste configuration here or open a file…',
     ),
+    onEditSegment: (start, end) => editSegment(d, start, end),
     largeNotice: tr(
-      'Documento grande: Texto en solo lectura. Edita nodos en Árbol, Grafo o Tabla.',
-      'Large document: Raw is read-only. Edit nodes in Tree, Graph or Table.',
+      'Usa el lápiz para editar un fragmento del documento.',
+      'Use the pencil to edit a section of the document.',
     ),
   );
 }

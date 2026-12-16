@@ -34,7 +34,11 @@ extension WorkspaceTester on WidgetTester {
   Future<void> tool(String label) => tapAndSettle(find.byTooltip(label));
 
   // Pump virtual time for debouncing and yield to real isolate and I/O events.
-  Future<void> pumpUntil(bool Function() ready, String description) async {
+  Future<void> pumpUntil(
+    bool Function() ready,
+    String description, {
+    Duration interval = const Duration(milliseconds: 10),
+  }) async {
     final elapsed = Stopwatch()..start();
     while (true) {
       await pump(const Duration(milliseconds: 50));
@@ -42,9 +46,7 @@ extension WorkspaceTester on WidgetTester {
       if (elapsed.elapsed > const Duration(seconds: 8)) {
         fail('Timed out waiting for $description');
       }
-      await runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
+      await runAsync(() => Future<void>.delayed(interval));
     }
   }
 

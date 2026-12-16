@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/utils/line_diff.dart';
 
 void main() {
+  test('Very long diff lines remain aligned and preserve all text', () {
+    final left = '${'a' * 4095}😀${'b' * 5000}';
+    final rows = compareLines([left, 'short']);
+    expect(rows.first.left!.length, 4095);
+    expect(rows.map((row) => row.left).join(), left);
+    expect(rows.last.leftNumber, 1);
+    expect(rows.last.rightNumber, isNull);
+  });
   test('Aligns additions and deletions with original source line numbers', () {
     final rows = compareLines(['a\nold\nc', 'a\nnew\nextra\nc']);
     expect(rows[1].changed, isTrue);
