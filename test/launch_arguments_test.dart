@@ -8,7 +8,39 @@ import 'package:visor_config/app/visor_config_app.dart';
 import 'package:visor_config/models/launch_request.dart';
 import 'package:visor_config/services/launch_arguments.dart';
 
+import 'widget_helpers.dart';
+
 void main() {
+  testWidgets(
+    'Deferred launch skips missing files and opens the next document',
+    (tester) async {
+      final folder = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('visor-launch-'),
+      ))!;
+      addTearDown(() => folder.delete(recursive: true));
+      final file = File('${folder.path}/slow.json');
+      final launch = await loadLaunchDocuments(
+        LaunchPlan.parse(['--file', 'missing.json', 'slow.json']),
+        currentDirectory: folder.path,
+        deferFileReads: true,
+      );
+      expect(
+        launch.documents.every((d) => d.deferred && d.text.isEmpty),
+        isTrue,
+      );
+      await tester.runAsync(() => file.writeAsString('{"ready":true}'));
+      await tester.pumpWidget(VisorConfigApp(launch: launch));
+      expect(find.byKey(const Key('file-loading')), findsOneWidget);
+      await tester.waitForWidget(find.textContaining('Could not open:'));
+      await tester.waitForDocument();
+      expect(tester.document.name, 'slow.json');
+      expect(tester.document.editor.text, '{"ready":true}');
+      expect(tester.document.dirty, isFalse);
+      expect(find.text('missing.json'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   test('Parses options without splitting JSON or treating literal values as options', () {
     final plan = LaunchPlan.parse([
       '--json',
@@ -167,12 +199,7 @@ void main() {
       expect(tabCount(), 1);
       await tester.enterText(editor, '{"edited":true}');
       requests.add(const LaunchResult(documents: [second]));
-      for (var i = 0; i < 8 && tabCount() == 1; i++) {
-        await tester.pump();
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 25)),
-        );
-      }
+      await tester.pumpUntil(() => tabCount() == 2, 'second tab');
       await tester.pumpAndSettle();
       expect(contents(), second.text);
       expect(tabCount(), 2);

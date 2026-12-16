@@ -9,6 +9,8 @@ import '../../models/json_document.dart';
 import '../../themes/app_typography.dart';
 
 class TreeDocumentView extends StatefulWidget {
+  static const rowHeight = 44.0;
+
   const TreeDocumentView({
     super.key,
     required this.document,
@@ -67,7 +69,7 @@ class _TreeDocumentViewState extends State<TreeDocumentView> {
         Expanded(
           child: ListView.builder(
             controller: d.scroll,
-            itemExtent: 44,
+            itemExtent: TreeDocumentView.rowHeight,
             itemCount: nodes.length,
             itemBuilder: (_, i) {
               final n = nodes[i];

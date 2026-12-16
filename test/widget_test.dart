@@ -5,6 +5,8 @@ import 'package:visor_config/app/visor_config_app.dart';
 import 'package:visor_config/models/app_settings.dart';
 import 'package:visor_config/widgets/graph/graph_view.dart';
 
+import 'widget_helpers.dart';
+
 void main() {
   testWidgets('Ctrl+F focuses and selects the existing query', (tester) async {
     await tester.pumpWidget(const VisorConfigApp());
@@ -34,13 +36,7 @@ void main() {
     final search = find.byKey(const Key('document-search'));
     await tester.enterText(editor, '["abc","abc","abc"]');
     await tester.enterText(search, 'abc');
-    for (var i = 0; i < 20 && find.text('1/3').evaluate().isEmpty; i++) {
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 25)),
-      );
-    }
-    await tester.pump();
+    await tester.waitForWidget(find.text('1/3'));
     expect(find.text('1/3'), findsOneWidget);
     for (final index in [2, 3, 1, 2]) {
       await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -82,11 +78,7 @@ void main() {
       find.byKey(const Key('json-editor')),
       '{"name":"Julio","items":[1,2]}',
     );
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 600)),
-    );
-    await tester.pumpAndSettle();
+    await tester.waitForDocument();
     await tester.tap(find.byTooltip('Tree'));
     await tester.pumpAndSettle();
     expect(find.text('name   "Julio"'), findsOneWidget);
@@ -223,11 +215,7 @@ void main() {
       find.byKey(const Key('json-editor')),
       '[{"name":"Julio","age":30}]',
     );
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 300)),
-    );
-    await tester.pumpAndSettle();
+    await tester.waitForDocument();
     await tester.tap(find.byTooltip('Table'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('"Julio"'));
@@ -241,20 +229,13 @@ void main() {
     );
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 300)),
-    );
-    await tester.pumpAndSettle();
+    await tester.waitForDocument();
     expect(find.text('"Ana"'), findsOneWidget);
     await tester.tap(find.byTooltip('Graph'));
     await tester.pumpAndSettle();
     expect(find.byType(InteractiveViewer), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Ana');
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
+    await tester.waitForWidget(find.text('1/1'));
     await tester.pumpAndSettle();
     expect(find.text('1/1'), findsOneWidget);
     await tester.tap(find.byTooltip('Diagram'));
@@ -357,11 +338,7 @@ void main() {
         tester.getCenter(find.byKey(const Key('document-search'))).dy,
         closeTo(tester.getCenter(find.byTooltip('Copy')).dy, 4),
       );
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pumpAndSettle();
+      await tester.waitForDocument();
       expect(tester.takeException(), isNull);
     },
   );

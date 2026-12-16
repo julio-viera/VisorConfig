@@ -11,6 +11,8 @@ import 'package:visor_config/models/launch_request.dart';
 import 'package:visor_config/services/document_export_service.dart';
 import 'package:visor_config/services/json_parser.dart';
 
+import 'widget_helpers.dart';
+
 void main() {
   const yaml = 'servers:\n  - name: web\n    enabled: true\n';
   const toml = '[[servers]]\nname = "web"\nenabled = true\n';
@@ -144,10 +146,7 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
-      );
-      await tester.pumpAndSettle();
+      await tester.waitForDocument();
       Future<void> checkViews(String format) async {
         expect(find.byTooltip('Document format: $format'), findsOneWidget);
         expect(find.textContaining('Valid $format'), findsOneWidget);

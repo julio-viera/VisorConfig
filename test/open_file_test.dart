@@ -1,14 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/app/visor_config_app.dart';
+import 'package:visor_config/models/app_settings.dart';
 import 'package:visor_config/repositories/settings_repository.dart';
 import 'package:visor_config/services/file_dialog_service.dart';
+
+import 'widget_helpers.dart';
 
 class SlowFile extends XFile {
   SlowFile() : super('/tmp/slow.json');
@@ -47,6 +50,12 @@ class FakeSelector extends FileSelectorPlatform {
   }
 }
 
+// File chooser tests must never write to the user's actual settings directory.
+class _TransientSettings extends SettingsRepository {
+  @override
+  Future<void> save(AppSettings settings) async {}
+}
+
 void main() {
   late FakeSelector selector;
   setUp(() {
@@ -60,27 +69,60 @@ void main() {
       name: 'visor-open-test.json',
     );
   });
-  Future<void> settle(WidgetTester tester) async {
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
-    await tester.pumpAndSettle();
-  }
-
   String contents(WidgetTester tester) => tester
       .widget<TextField>(find.byKey(const Key('json-editor')))
       .controller!
       .text;
-  testWidgets('Open replaces focused tab and leaves other tabs unchanged', (
+  testWidgets(
+    'Keyboard and toolbar open the same dialogs and respect cancellation',
+    (tester) async {
+      selector.selected = null;
+      await tester.pumpWidget(
+        VisorConfigApp(settingsStore: _TransientSettings()),
+      );
+      await tester.waitForDocument();
+      final d = tester.document;
+      await tester.enterText(
+        find.byKey(const Key('json-editor')),
+        '{"draft":1}',
+      );
+      for (final (key, shift) in [
+        (LogicalKeyboardKey.keyO, false),
+        (LogicalKeyboardKey.keyS, false),
+        (LogicalKeyboardKey.keyS, true),
+      ]) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        if (shift) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(key);
+        if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        expect(tester.document, same(d));
+        expect(d.rawFocus.hasFocus, isTrue);
+      }
+      expect(selector.opens, 1);
+      expect(selector.saves, 2);
+      for (final action in ['Save · Ctrl+S', 'Save as · Ctrl+Shift+S']) {
+        await tester.tap(find.byTooltip(action));
+        await tester.pumpAndSettle();
+      }
+      expect(selector.saves, 4);
+      expect(d.dirty, isTrue);
+      expect(d.editor.text, '{"draft":1}');
+    },
+  );
+
+  testWidgets('Open reuses an empty starter and leaves other tabs unchanged', (
     tester,
   ) async {
-    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpWidget(
+      VisorConfigApp(settingsStore: _TransientSettings()),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('New · Ctrl+N'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open · Ctrl+O'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(contents(tester), '{"opened":true}');
     expect(find.text('Untitled 2'), findsNothing);
     expect(find.text('visor-open-test.json'), findsOneWidget);
@@ -98,14 +140,16 @@ void main() {
   testWidgets('Open keeps edited tabs and close still checks unsaved changes', (
     tester,
   ) async {
-    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpWidget(
+      VisorConfigApp(settingsStore: _TransientSettings()),
+    );
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const Key('json-editor')),
       '{"unsaved":1}',
     );
     await tester.tap(find.byTooltip('Open · Ctrl+O'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(contents(tester), '{"opened":true}');
     await tester.tap(find.text('● Untitled 1'));
     await tester.pumpAndSettle();
@@ -114,12 +158,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Unsaved changes'), findsOneWidget);
     await tester.tap(find.text('Save'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(selector.saves, 1);
     expect(contents(tester), '{"unsaved":1}');
     selector.selected = null;
     await tester.tap(find.byTooltip('Open · Ctrl+O'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(contents(tester), '{"unsaved":1}');
   });
 
@@ -128,7 +172,9 @@ void main() {
   ) async {
     final file = SlowFile();
     selector.selected = file;
-    await tester.pumpWidget(const VisorConfigApp());
+    await tester.pumpWidget(
+      VisorConfigApp(settingsStore: _TransientSettings()),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open · Ctrl+O'));
     await tester.pump();
@@ -136,7 +182,7 @@ void main() {
     await tester.tap(find.text('Untitled 1'));
     await tester.pump();
     file.ready.complete(15);
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(contents(tester), '{\n  \n}');
     await tester.tap(find.text('slow.json'));
     await tester.pumpAndSettle();
@@ -149,7 +195,9 @@ void main() {
       (tester) async {
         final file = SlowFile();
         selector.selected = file;
-        await tester.pumpWidget(const VisorConfigApp());
+        await tester.pumpWidget(
+          VisorConfigApp(settingsStore: _TransientSettings()),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Open · Ctrl+O'));
         await tester.pump();
@@ -189,13 +237,12 @@ void main() {
     await tester.pumpWidget(VisorConfigApp(settingsStore: repository));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open · Ctrl+O'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(selector.initialDirectories, [null]);
-    var restored = await tester.runAsync(() => repository.load());
-    for (var i = 0; i < 10 && restored!.lastOpenDirectory == null; i++) {
-      await settle(tester);
-      restored = await tester.runAsync(() => repository.load());
-    }
+    var flushed = false;
+    repository.flush().then((_) => flushed = true);
+    await tester.pumpUntil(() => flushed, 'last directory persistence');
+    final restored = await tester.runAsync(() => repository.load());
     expect(restored!.lastOpenDirectory, folder.path);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
@@ -205,7 +252,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open · Ctrl+O'));
-    await settle(tester);
+    await tester.pumpAndSettle();
+    await tester.pumpUntil(() => selector.opens == 2, 'folder lookup');
     expect(selector.initialDirectories.last, folder.path);
     expect(
       (await tester.runAsync(() => repository.load()))!.lastOpenDirectory,

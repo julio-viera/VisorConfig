@@ -528,9 +528,13 @@ class _WorkspaceState extends State<WorkspaceScreen>
       parent = nodes[parent].parent;
     }
     if (d.mode == 'tree' && d.scroll.hasClients) {
-      final index = d.visible.indexWhere((n) => n.path == node.path);
+      // The current scroll extent still excludes newly expanded rows.
+      final rows = d.visible;
+      final index = rows.indexWhere((n) => n.path == node.path);
+      const height = TreeDocumentView.rowHeight;
+      final extent = rows.length * height - d.scroll.position.viewportDimension;
       d.scroll.animateTo(
-        (index * 44.0).clamp(0, d.scroll.position.maxScrollExtent),
+        (index * height).clamp(0.0, extent < 0 ? 0.0 : extent),
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
       );
