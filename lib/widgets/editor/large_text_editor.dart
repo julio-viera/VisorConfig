@@ -3,6 +3,7 @@ import 'package:re_editor/re_editor.dart';
 
 import '../../controllers/editor_document_controller.dart';
 import '../../themes/code_palette.dart';
+import '../../models/piece_table.dart';
 import '../../themes/editor_text_metrics.dart';
 
 /// Only visible paragraphs go through Flutter's text layout. The document
@@ -24,8 +25,8 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
   late final CodeLineEditingController code;
   late CodeLines lines;
   late String source;
+  PieceTable? pending;
   bool syncing = false;
-  bool hasLongLine = false;
 
   @override
   void initState() {
@@ -38,7 +39,13 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
     lines = code.codeLines;
     code.addListener(_write);
     doc.editor.addListener(_read);
-    _read();
+    final saved = doc.lineSelection;
+    if (saved == null) {
+      _read(reveal: false);
+    } else {
+      lastSelection = doc.editor.selection;
+      code.selection = saved;
+    }
   }
 
   TextLineBreak _lineBreak(String text) {
@@ -51,7 +58,7 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
 
   // re_editor uses copy-on-write segments. Keep the unchanged prefix and
   // suffix verbatim, including mixed newlines outside the edited range.
-  String _replaceLines(CodeLines before, CodeLines after) {
+  void _replaceLines(CodeLines before, CodeLines after) {
     final previous = before.segments, next = after.segments;
     var first = 0, start = 0;
     while (first < previous.length &&
@@ -87,13 +94,18 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
       end--;
       suffix++;
     }
-    if (left == right && left == end) return source;
-    hasLongLine = newRows
+    if (left == right && left == end) return;
+    final hasLongLine = newRows
         .getRange(left, end)
         .any(
           (line) => line.text.length > EditorDocumentController.maxLineLength,
         );
-    final starts = doc.lineStarts;
+    final lineStart = doc.lineBuffer.lineStart;
+    void replace(int start, int end, String text) {
+      pending = doc.lineBuffer;
+      doc.applyLineEdit(start, end, text, hasLongLine: hasLongLine);
+    }
+
     final from = start + left;
     final to = start + right;
     final separator = code.options.lineBreak.value;
@@ -103,33 +115,42 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
         .join(separator);
     // Replacing existing lines leaves both surrounding separators intact.
     if (from < to && left < end) {
-      final tail = starts[to - 1] + oldRows[right - 1].text.length;
-      return source.replaceRange(starts[from], tail, middle);
+      final tail = lineStart(to - 1) + oldRows[right - 1].text.length;
+      return replace(lineStart(from), tail, middle);
     }
     if (suffix > 0) {
-      return source.replaceRange(
-        starts[from],
-        starts[to],
+      return replace(
+        lineStart(from),
+        lineStart(to),
         end == left ? '' : '$middle$separator',
       );
     }
-    if (from == 0) return middle;
-    final offset = starts[from - 1] + before[from - 1].text.length;
-    return source.replaceRange(
+    if (from == 0) return replace(0, doc.editor.textLength, middle);
+    final offset = lineStart(from - 1) + before[from - 1].text.length;
+    return replace(
       offset,
-      source.length,
+      doc.editor.textLength,
       end == left ? '' : '$separator$middle',
     );
   }
 
   void _write() {
-    if (syncing || identical(lines, code.codeLines)) return;
+    if (syncing || doc.closed) return;
+    final unchanged = identical(lines, code.codeLines);
+    // re_editor collapses the selection on mobile when focus leaves the tab.
+    if (unchanged &&
+        !doc.rawFocus.hasFocus &&
+        code.selection.isCollapsed &&
+        doc.lineSelection?.isCollapsed == false) {
+      return;
+    }
+    doc.lineSelection = code.selection;
+    if (unchanged) return;
     syncing = true;
     try {
-      source = _replaceLines(lines, code.codeLines);
+      _replaceLines(lines, code.codeLines);
       lines = code.codeLines;
       lastSelection = null;
-      doc.applyLineEdit(source, hasLongLine: hasLongLine);
     } finally {
       syncing = false;
     }
@@ -145,15 +166,18 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
   }
 
   TextSelection? lastSelection;
-  void _read() {
+  void _read({bool reveal = true}) {
     if (syncing || doc.closed) return;
     syncing = true;
     try {
-      if (source != doc.editor.text) {
-        source = doc.editor.text;
-        code.text = source;
+      if (doc.editor.pieces != null) return;
+      final previous = pending?.text ?? source;
+      pending = null;
+      if (previous != doc.editor.text) {
+        code.text = doc.editor.text;
         lines = code.codeLines;
       }
+      source = doc.editor.text;
       final selection = doc.editor.selection;
       if (lastSelection == selection) return;
       lastSelection = selection;
@@ -166,6 +190,8 @@ class _LargeTextEditorState extends State<LargeTextEditor> {
         extentIndex: end.index,
         extentOffset: end.offset,
       );
+      doc.lineSelection = code.selection;
+      if (!reveal) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && lastSelection == selection) scroll.makeVisible(start);
       });

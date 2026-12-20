@@ -23,6 +23,9 @@ class NativeWindowHost implements WindowHost {
   @override
   Future<WindowGeometry> restore(WindowGeometry geometry) async {
     await windowManager.ensureInitialized();
+    // The Linux plugin handles GTK delete-event itself. Route Alt+F4
+    // through the same unsaved-document checks as the custom title bar.
+    if (Platform.isLinux) await windowManager.setPreventClose(true);
     Size? workArea;
     try {
       final display = await screenRetriever.getPrimaryDisplay();

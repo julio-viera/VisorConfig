@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:ui' show AppExitResponse;
+import 'dart:io' show Platform;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,9 +10,94 @@ import 'package:visor_config/app/visor_config_app.dart';
 import 'package:visor_config/models/launch_request.dart';
 import 'package:visor_config/models/json_standard.dart';
 
+import 'package:visor_config/screens/workspace_screen.dart';
+
 import 'widget_helpers.dart';
 
 void main() {
+  testWidgets('Window close can be retried after cancellation', (tester) async {
+    final exits = <AppExitType>[];
+    var flushes = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: WorkspaceScreen(
+          language: 'en',
+          fontSize: 14,
+          theme: ThemeMode.system,
+          desktopTitleBar: true,
+          onSettings: (_, _, _) {},
+          beforeExit: () async {
+            flushes++;
+          },
+          exitApplication: (type) async {
+            exits.add(type);
+            return AppExitResponse.exit;
+          },
+        ),
+      ),
+    );
+    await tester.waitForDocument();
+    await tester.enterText(
+      find.byKey(const Key('json-editor')),
+      '{"changed":true}',
+    );
+    await tester.waitForDocument();
+    if (Platform.isLinux) {
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'window_manager',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('onEvent', {'eventName': 'close'}),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      await tester.tapAndSettle(find.text('Cancel'));
+      expect(exits, isEmpty);
+    }
+    for (var i = 0; i < 2; i++) {
+      await tester.tool('Close window');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(
+        await tester.binding.handleRequestAppExit(),
+        AppExitResponse.cancel,
+      );
+      await tester.tapAndSettle(find.text('Cancel'));
+      expect(tester.document.dirty, isTrue);
+      expect(exits, isEmpty);
+      expect(flushes, 0);
+    }
+    await tester.tool('Close window');
+    await tester.tapAndSettle(find.text('Discard all changes'));
+    expect(flushes, 1);
+    expect(exits, [AppExitType.required]);
+  });
+
+  testWidgets(
+    'Discard all changes only appears on app exit and skips remaining tabs',
+    (tester) async {
+      await tester.pumpWidget(
+        const VisorConfigApp(
+          launch: LaunchResult(
+            documents: [
+              LaunchDocument(name: 'first.json', text: '1'),
+              LaunchDocument(name: 'second.json', text: '2'),
+            ],
+          ),
+        ),
+      );
+      await tester.waitForDocument();
+      await tester.tapAndSettle(find.byTooltip('Close').last);
+      expect(find.text('Discard all changes'), findsNothing);
+      await tester.tapAndSettle(find.text('Cancel'));
+      final response = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text('first.json'), findsOneWidget);
+      await tester.tapAndSettle(find.text('Discard all changes'));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await response, AppExitResponse.exit);
+    },
+  );
+
   testWidgets(
     'JSON formatting, minifying, clipboard paste and format detection',
     (tester) async {

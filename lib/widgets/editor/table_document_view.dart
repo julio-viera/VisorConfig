@@ -26,7 +26,6 @@ class _TableDocumentViewState extends State<TableDocumentView> {
   String get languageCode => widget.language;
   bool get spanish => languageCode == 'es';
   String tr(String es, String en) => AppStrings(languageCode).tr(es, en);
-  String? selectedTable;
   ParseResult? _tableResult;
   Map<String, List<String>> _tables = const {};
   List<JsonNode> _entries = const [];
@@ -102,8 +101,8 @@ class _TableDocumentViewState extends State<TableDocumentView> {
     }
     final table = rootMap
         ? r'$'
-        : tables.containsKey(selectedTable)
-        ? selectedTable!
+        : tables.containsKey(d.selectedTable)
+        ? d.selectedTable!
         : tables.keys.first;
     final columns = rootMap
         ? (result.value as Map).keys.cast<String>().toList()
@@ -112,6 +111,7 @@ class _TableDocumentViewState extends State<TableDocumentView> {
     final matches = d.matches.map((n) => n.path).toSet();
     final content = LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
+        controller: d.tableHorizontalScroll,
         scrollDirection: Axis.horizontal,
         child: SizedBox(
           width: (columns.length * 200.0 + 60).clamp(
@@ -190,7 +190,7 @@ class _TableDocumentViewState extends State<TableDocumentView> {
             for (final path in tables.keys)
               DropdownMenuItem(value: path, child: Text(path)),
           ],
-          onChanged: (path) => setState(() => selectedTable = path),
+          onChanged: (path) => setState(() => d.selectedTable = path),
         ),
         Expanded(child: content),
       ],

@@ -633,10 +633,12 @@ class _MinimapPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
-    final text = document.rawText;
+    final buffer = document.editor.pieces;
+    final text = buffer == null ? document.rawText : '';
     final large = document.paginated || text.length > 1000000;
     final segments = large ? document.sourceSegments : null;
-    final count = segments?.length ?? document.lineMetrics.count;
+    final count =
+        buffer?.lineCount ?? segments?.length ?? document.lineMetrics.count;
     final step = size.height / count;
     final paint = Paint()..color = ink.withValues(alpha: .65);
     // Sample at most one row per pixel, including for very large documents.
@@ -644,15 +646,23 @@ class _MinimapPainter extends CustomPainter {
     final width = (size.width - 6) / 100;
     for (var i = 0; i < rows; i++) {
       final index = i * count ~/ rows;
-      final start = segments?[index].start ?? document.lineStarts[index];
-      final end =
-          segments?[index].end ??
-          (index + 1 < count
-              ? document.lineStarts[index + 1] - 1
-              : text.length);
+      final start =
+          buffer?.lineStart(index) ??
+          segments?[index].start ??
+          document.lineStarts[index];
+      final end = buffer != null
+          ? (index + 1 < count
+                ? buffer.lineStart(index + 1) - 1
+                : buffer.length)
+          : segments?[index].end ??
+                (index + 1 < count
+                    ? document.lineStarts[index + 1] - 1
+                    : text.length);
       var left = start;
       final limit = math.min(start + 100, end);
-      while (left < limit && text.codeUnitAt(left) <= 32) {
+      final sample = buffer?.slice(start, limit);
+      while (left < limit &&
+          (sample?.codeUnitAt(left - start) ?? text.codeUnitAt(left)) <= 32) {
         left++;
       }
       if (left == limit) continue;

@@ -2,12 +2,14 @@ import '../models/json_standard.dart';
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart'
+    show WindowListener, windowManager;
 
 import '../controllers/document_file_controller.dart';
 import '../controllers/editor_document_controller.dart';
@@ -34,6 +36,8 @@ import '../widgets/editor/table_document_view.dart';
 import '../widgets/editor/tree_document_view.dart';
 import '../widgets/workspace_status_bar.dart';
 
+enum _CloseDecision { cancel, discard, discardAll, save }
+
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({
     super.key,
@@ -54,6 +58,7 @@ class WorkspaceScreen extends StatefulWidget {
     this.lastOpenDirectory,
     this.onOpenDirectory,
     this.beforeExit,
+    this.exitApplication,
     this.launch = const LaunchResult(),
     this.externalLaunches,
     this.desktopTitleBar = false,
@@ -75,6 +80,7 @@ class WorkspaceScreen extends StatefulWidget {
   final ValueChanged<bool>? onWhitespace;
   final ValueChanged<bool>? onMinimap;
   final Future<void> Function()? beforeExit;
+  final Future<AppExitResponse> Function(AppExitType)? exitApplication;
   final LaunchResult launch;
   final Stream<LaunchResult>? externalLaunches;
   final void Function(ThemeMode, String, double) onSettings;
@@ -83,7 +89,7 @@ class WorkspaceScreen extends StatefulWidget {
 }
 
 class _WorkspaceState extends State<WorkspaceScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, WindowListener {
   late final DocumentFileController fileController;
   final workspace = WorkspaceController();
   StreamSubscription<void>? launchSubscription;
@@ -102,6 +108,9 @@ class _WorkspaceState extends State<WorkspaceScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.desktopTitleBar && Platform.isLinux) {
+      windowManager.addListener(this);
+    }
     workspace.addListener(changed);
     fileController = DocumentFileController(
       workspace: workspace,
@@ -252,6 +261,29 @@ class _WorkspaceState extends State<WorkspaceScreen>
   void selectDocument(int index) {
     workspace.select(index);
     revealActiveTab();
+    final selected = doc;
+    if (selected.mode == 'raw' &&
+        (selected.lineSelection != null || selected.editor.selection.isValid)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !selected.closed && identical(doc, selected)) {
+          final scroll = selected.rawScroll;
+          if (!scroll.hasClients) return;
+          // Flutter scrolls a TextField to its caret on focus. Respect a
+          // viewport that the user deliberately scrolled away from it.
+          if (!selected.useLineEditor) {
+            final offset = selected.editor.selection.extentOffset;
+            if (offset < 0) return;
+            final height = EditorTextMetrics(context).lineHeight;
+            final y = selected.lineAt(offset) * height;
+            if (y + height < scroll.offset ||
+                y > scroll.offset + scroll.position.viewportDimension) {
+              return;
+            }
+          }
+          selected.rawFocus.requestFocus();
+        }
+      });
+    }
   }
 
   void scrollTabs(int direction) {
@@ -267,6 +299,9 @@ class _WorkspaceState extends State<WorkspaceScreen>
 
   @override
   void dispose() {
+    if (widget.desktopTitleBar && Platform.isLinux) {
+      windowManager.removeListener(this);
+    }
     WidgetsBinding.instance.removeObserver(this);
     launchSubscription?.cancel();
     tabsScroll.dispose();
@@ -276,10 +311,46 @@ class _WorkspaceState extends State<WorkspaceScreen>
     super.dispose();
   }
 
+  bool _checkingExit = false;
+
+  @override
+  Future<void> onWindowClose() async {
+    // A canceled System.exitApplication can leave the Linux engine's
+    // request pending. Ask Flutter observers before contacting the engine.
+    final binding = WidgetsBinding.instance;
+    if (await binding.handleRequestAppExit() != AppExitResponse.exit ||
+        !mounted) {
+      return;
+    }
+    await (widget.exitApplication ?? binding.exitApplication)(
+      AppExitType.required,
+    );
+  }
+
   @override
   Future<AppExitResponse> didRequestAppExit() async {
+    if (_checkingExit) return AppExitResponse.cancel;
+    _checkingExit = true;
+    try {
+      return await _confirmExit();
+    } catch (error) {
+      if (mounted) message(error);
+      return AppExitResponse.cancel;
+    } finally {
+      _checkingExit = false;
+    }
+  }
+
+  Future<AppExitResponse> _confirmExit() async {
+    var discardAll = false;
     for (final d in List.of(docs)) {
-      if (!await canDiscard(d)) return AppExitResponse.cancel;
+      final decision = await confirmClose(
+        d,
+        exiting: true,
+        discardAll: discardAll,
+      );
+      if (decision == _CloseDecision.cancel) return AppExitResponse.cancel;
+      if (decision == _CloseDecision.discardAll) discardAll = true;
     }
     await widget.beforeExit?.call();
     return AppExitResponse.exit;
@@ -292,38 +363,52 @@ class _WorkspaceState extends State<WorkspaceScreen>
     }
   }
 
-  Future<bool> canDiscard(EditorDocumentController d) async {
+  Future<_CloseDecision> confirmClose(
+    EditorDocumentController d, {
+    bool exiting = false,
+    bool discardAll = false,
+  }) async {
     final pending = fileController.pendingSave(d);
     if (pending != null) await pending;
-    if (!mounted || d.closed) return false;
-    if (!d.dirty) return true;
-    final answer = await showDialog<String>(
+    if (!mounted || d.closed) return _CloseDecision.cancel;
+    if (discardAll || !d.dirty) return _CloseDecision.discard;
+    final answer = await showDialog<_CloseDecision>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr('Cambios sin guardar', 'Unsaved changes')),
         content: Text(d.name),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
+            onPressed: () => Navigator.pop(context, _CloseDecision.cancel),
             child: Text(tr('Cancelar', 'Cancel')),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, 'discard'),
+            onPressed: () => Navigator.pop(context, _CloseDecision.discard),
             child: Text(tr('Descartar', 'Discard')),
           ),
+          if (exiting)
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(context, _CloseDecision.discardAll),
+              child: Text(
+                tr('Descartar todos los cambios', 'Discard all changes'),
+              ),
+            ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, 'save'),
+            onPressed: () => Navigator.pop(context, _CloseDecision.save),
             child: Text(tr('Guardar', 'Save')),
           ),
         ],
       ),
     );
-    if (answer == 'save') return await save(d) && !d.dirty;
-    return answer == 'discard';
+    if (answer == _CloseDecision.save && (!await save(d) || d.dirty)) {
+      return _CloseDecision.cancel;
+    }
+    return answer ?? _CloseDecision.cancel;
   }
 
   Future<void> close(EditorDocumentController d) async {
-    if (!await canDiscard(d) || !mounted) return;
+    if (await confirmClose(d) == _CloseDecision.cancel || !mounted) return;
     workspace.remove(d);
     if (docs.isEmpty) {
       addDocument();
@@ -728,7 +813,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                                     : palette.inactiveTabText,
                               ),
                               onTap: () {
-                                workspace.select(i);
+                                selectDocument(i);
                                 Navigator.pop(context);
                               },
                             ),
@@ -783,6 +868,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                       onScroll: scrollTabs,
                       onSelect: selectDocument,
                       onClose: close,
+                      onCloseWindow: onWindowClose,
                       onNew: () => addDocument(),
                       onSettings: settings,
                       comparisonButton: comparisonButton(),
@@ -894,7 +980,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                     saving: fileController.pendingSave(d) != null,
                     valid: result?.valid == true,
                     hasError: hasError,
-                    characters: d.editor.text.length,
+                    characters: d.editor.textLength,
                     fileBytes: d.paged?.source.length,
                     language: languageCode,
                     onAbout: about,

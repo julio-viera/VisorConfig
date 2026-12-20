@@ -309,6 +309,12 @@ const translatedMessages = <String, Map<String, String>>{
     "it": "Copia valore",
   },
   "Dark": {"fr": "Sombre", "pt": "Escuro", "de": "Dunkel", "it": "Scuro"},
+  "Discard all changes": {
+    "fr": "Ignorer toutes les modifications",
+    "pt": "Descartar todas as alterações",
+    "de": "Alle Änderungen verwerfen",
+    "it": "Scarta tutte le modifiche",
+  },
   "Discard": {
     "fr": "Ignorer",
     "pt": "Descartar",

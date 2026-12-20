@@ -284,11 +284,13 @@ void main() {
           extentOffset: 13,
         ),
       );
-      await tester.waitForDocument();
-      expect(d.result!.value.first['id'], 'edited');
+      await tester.pump();
+      expect(d.editor.pieces!.hasSnapshot, isFalse);
       expect(d.dirty, isTrue);
       await tester.tap(find.byTooltip('Save · Ctrl+S'));
       await tester.pumpUntil(() => !d.dirty, 'save large document');
+      await tester.waitForDocument();
+      expect(d.result!.value.first['id'], 'edited');
       expect(await tester.runAsync(file.length), p.source.length + 1);
       expect(
         await tester.runAsync(

@@ -22,12 +22,106 @@ Future<void> _enter(WidgetTester tester) async {
 }
 
 void main() {
+  for (final large in [false, true]) {
+    testWidgets(
+      'Tab restores caret and selection in ${large ? 'virtual' : 'regular'} editor',
+      (tester) async {
+        final line = '${' ' * 100}\n';
+        await tester.openDocument('[\n${line * (large ? 10000 : 2)}1]');
+        final d = tester.document;
+        CodeLineEditingController code() =>
+            tester.widget<CodeEditor>(find.byType(CodeEditor)).controller!;
+        d.rawFocus.requestFocus();
+        await tester.pumpAndSettle();
+        for (final offset in [10, 3]) {
+          final selection = TextSelection(
+            baseOffset: 12,
+            extentOffset: offset + 2,
+          );
+          final largeSelection = CodeLineSelection(
+            baseIndex: 1,
+            baseOffset: 10,
+            extentIndex: 1,
+            extentOffset: offset,
+          );
+          if (large) {
+            code().selection = largeSelection;
+          } else {
+            d.editor.selection = selection;
+          }
+          await tester.pumpAndSettle();
+          if (offset == 10) {
+            await tester.tool('New · Ctrl+N');
+            await tester.waitForDocument();
+          } else {
+            await tester.tapAndSettle(find.text('Untitled 1'));
+          }
+          await tester.tapAndSettle(find.text('● example.json'));
+          expect(tester.document, same(d));
+          expect(d.rawFocus.hasFocus, isTrue);
+          if (large) {
+            expect(code().selection, largeSelection);
+          } else {
+            expect(d.editor.selection, selection);
+          }
+        }
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final view in ['Raw', 'Large', 'Tree', 'Table']) {
+    testWidgets('$view restores scroll independently across tab switches', (
+      tester,
+    ) async {
+      final rows = List.generate(
+        150,
+        (i) => {'id': i, 'value': 'x' * 120, 'a': 1, 'b': 2, 'c': 3},
+      );
+      final wideLine = '${' ' * 150}\n';
+      final source = view == 'Large'
+          ? '[\n${wideLine * 7000}1]'
+          : const JsonEncoder.withIndent('  ').convert(rows);
+      await tester.openDocument(source);
+      final first = tester.document;
+      if (view == 'Tree' || view == 'Table') await tester.tool(view);
+      final vertical = switch (view) {
+        'Tree' => first.scroll,
+        'Table' => first.tableScroll,
+        _ => first.rawScroll,
+      };
+      final horizontal = switch (view) {
+        'Tree' => null,
+        'Table' => first.tableHorizontalScroll,
+        _ => first.horizontalScroll,
+      };
+      if (view == 'Raw' || view == 'Large') {
+        first.editor.selection = const TextSelection.collapsed(offset: 1);
+        await tester.pumpAndSettle();
+      }
+      vertical.jumpTo(650);
+      horizontal?.jumpTo(120);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.waitForDocument();
+      expect(tester.document.rawScroll.offset, 0);
+      await tester.tapAndSettle(find.text('● example.json'));
+      expect(tester.document, same(first));
+      expect(vertical.offset, closeTo(650, .1));
+      if (horizontal != null) {
+        expect(horizontal.offset, closeTo(120, .1));
+      }
+    });
+  }
+
   testWidgets(
     'Large editor supports multiline selection, undo and real error locations',
     (tester) async {
       final body = '${' ' * 100}\n' * 10000;
       final text = '[\r\n1,\r\n2,\r\n${body}3]';
-      await tester.openDocument(text);
+      await tester.openDocument(text, minimap: true);
       final d = tester.document;
       final code = tester
           .widget<CodeEditor>(find.byType(CodeEditor))
@@ -41,7 +135,12 @@ void main() {
           extentOffset: 2,
         ),
       );
+      await tester.pump();
+      expect(d.editor.pieces!.hasSnapshot, isFalse);
+      expect(d.dirty, isTrue);
+      expect(d.editor.textLength, text.length);
       await tester.waitForDocument();
+      expect(d.editor.pieces, isNull);
       expect(d.editor.text == '[\r\n4,\r\n5,\r\n${body}3]', isTrue);
       code.undo();
       expect(d.editor.text == text, isTrue);
