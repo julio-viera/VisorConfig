@@ -11,8 +11,16 @@ Visor Config ist eine einfache, plattformübergreifende Anwendung zum Anzeigen, 
 ## Dateien und Tabs
 
 - **Formate** — JSON, JSONC, YAML (`.yaml`, `.yml`), TOML, INI (`.ini`, `.cfg`), dotenv (`.env`, `.env.local`) und Java Properties (`.properties`).
-- **Tabs** — Öffnen Sie mehrere Dateien in getrennten Tabs. Jeder Tab behält sein eigenes Format und Schema.
+- **Tabs** — Während die Datei geöffnet wird, erscheint im neuen Tab eine Ladeanzeige. Jeder Tab behält Format, Schema, Cursorposition, Auswahl und Scrollposition bei.
 - **Vergleich** - Vergleichen Sie zwei Tabs nebeneinander. Unterschiede werden hervorgehoben und lassen sich einzeln anspringen.
+
+Beim Beenden gilt **Verwerfen** nur für das angezeigte Dokument. **Alle Änderungen verwerfen** schließt die Anwendung und verwirft ungespeicherte Änderungen in allen Tabs.
+
+## Große Dateien
+
+Dateien bis 32 MiB werden vollständig geöffnet. Größere Dateien öffnen sich seitenweise im Lesemodus. Die Zeilennummerierung beginnt auf jeder Seite von vorn. Die Textsuche durchsucht die gesamte Datei. Bei Dateien bis 256 MiB können Sie mit **Bearbeitung und Ansichten aktivieren** das gesamte Dokument laden.
+
+Im virtualisierten Editor können Sie mehrere Zeilen direkt bearbeiten. Überschreitet eine Zeile 65.536 UTF-16-Codeeinheiten, bearbeiten Sie einzelne Abschnitte über das Stiftsymbol.
 
 ## Ansichten und Bearbeitung
 
@@ -24,6 +32,8 @@ Visor Config ist eine einfache, plattformübergreifende Anwendung zum Anzeigen, 
 | Tabelle | Lesen und bearbeiten Sie Zeilen einer Objektliste mit gleichen Feldern. |
 
 ![Baumansicht mit zwei Beispielprofilen](docs/images/tree.png)
+
+Mit **Strg+F** (**⌘F** unter macOS) starten Sie die Suche. Die **Eingabetaste** springt zum nächsten Treffer und nach dem letzten wieder zum ersten. Aktivieren Sie in den Einstellungen **Minikarte anzeigen**, um per Klick oder Ziehen zu navigieren.
 
 Durchsuchen Sie das aktive Dokument nach Text oder per JSONPath. Die Statusleiste zeigt Syntaxfehler an. Über die Schema-Option können Sie JSON-Dokumente anhand eines JSON-Schemas validieren. Zum Vergleichen öffnen Sie beide Dateien in getrennten Tabs und starten den JSON-Vergleich. Änderungen werden nebeneinander hervorgehoben.
 

@@ -6,13 +6,21 @@
 
 <img src="docs/images/visor-config.svg" width="300" alt="Visor Config">
 
-Visor Config es una aplicación simple múltiplataforma para ver, edita, valida y compara archivos de configuración en varios formatos. Resaltado de sintansis y exportación a varios formatos.
+Visor Config es una aplicación multiplataforma para ver, editar, validar y comparar archivos de configuración. Permite resaltar la sintaxis y exportar los datos a varios formatos.
 
 ## Archivos y pestañas
 
 - **Formatos** — JSON, JSONC, YAML (`.yaml`, `.yml`), TOML, INI (`.ini`, `.cfg`), dotenv (`.env`, `.env.local`) y Java Properties (`.properties`).
-- **Pestañas** — Permite abrirar varios archivos por pestañas. Cada pestaña mantiene su formato y esquema.  
-- **Comparación** - Compara dos pestañas lado a lado con resaltado de diferencias y navegación.
+- **Pestañas** — Al abrir un archivo, la pestaña muestra el progreso de la carga. Al volver a ella, recuperas el formato, el esquema, el cursor, la selección y la posición de desplazamiento.
+- **Comparación** — Compara dos pestañas lado a lado y navega entre las diferencias resaltadas.
+
+Al cerrar la aplicación, **Descartar** afecta solo al documento indicado. **Descartar todos los cambios** cierra la aplicación sin guardar los cambios pendientes de ninguna pestaña.
+
+## Archivos grandes
+
+Los archivos de hasta 32 MiB se abren completos. Los de mayor tamaño se abren por páginas en modo de solo lectura. La numeración de líneas vuelve a empezar en cada página y la búsqueda de texto recorre todo el archivo. Hasta 256 MiB puedes pulsar **Habilitar edición y vistas** para cargarlo completo.
+
+El editor virtualizado permite editar varias líneas directamente. Si alguna línea supera las 65.536 unidades UTF-16, usa el lápiz para editar por fragmentos.
 
 ## Vistas y edición
 
@@ -24,6 +32,8 @@ Visor Config es una aplicación simple múltiplataforma para ver, edita, valida 
 | Tabla | Consulta y edita filas de una lista de objetos con los mismos campos. |
 
 ![Vista de árbol con dos perfiles de ejemplo](docs/images/tree.png)
+
+Pulsa **Ctrl+F** (**⌘F** en macOS) para buscar y **Enter** para avanzar al siguiente resultado. Tras el último, vuelves al primero. Activa **Mostrar minimapa** en la configuración para desplazarte con un clic o arrastrando.
 
 Busca en el documento activo por texto o JSONPath. La barra de estado muestra los errores de sintaxis. Para JSON, usa **Esquema** para validar con un JSON Schema. Para comparar versiones, abre ambos archivos en pestañas separadas y selecciona **Comparar JSON** para ver los cambios resaltados lado a lado.
 
@@ -39,7 +49,7 @@ Busca en el documento activo por texto o JSONPath. La barra de estado muestra lo
 
 ## Apariencia
 
-Apariencia adaptada al tema del sistema, claro y oscuro. Pero también permite seleccionar esquema de colores, fuentes y tamaños.
+Elige el tema claro u oscuro o sigue el del sistema. También puedes ajustar la paleta de colores, la fuente y su tamaño.
 
 ![Editor JSON en modo oscuro con la paleta Amatista](docs/images/editor-json.png)
 

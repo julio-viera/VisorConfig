@@ -1,6 +1,6 @@
 // Generated from assets/app_info.json by tools/sync_app_info.dart.
 const appName = "Visor Config";
-const appVersion = "1.0.0-beta.2";
+const appVersion = "1.0.0-beta.3";
 const appAuthor = "Julio Viera";
 const appLicenseName = "GPL 3";
 const appLicenseSpdx = "GPL-3.0-only";

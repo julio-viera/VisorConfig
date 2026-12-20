@@ -11,8 +11,16 @@ Visor Config è un’applicazione semplice e multipiattaforma per visualizzare, 
 ## File e schede
 
 - **Formati** — JSON, JSONC, YAML (`.yaml`, `.yml`), TOML, INI (`.ini`, `.cfg`), dotenv (`.env`, `.env.local`) e Java Properties (`.properties`).
-- **Schede** — Apri più file in schede separate. Ogni scheda mantiene il proprio formato e schema.
+- **Schede** — Durante l’apertura del file, la nuova scheda mostra un indicatore di caricamento. Ogni scheda conserva il formato, lo schema, la posizione del cursore, la selezione e la posizione di scorrimento.
 - **Confronto** - Confronta due schede affiancate, con le differenze evidenziate e comandi per passare dall’una all’altra.
+
+Quando chiudi l’app, **Scarta** riguarda solo il documento indicato. **Scarta tutte le modifiche** chiude l’app senza salvare le modifiche in sospeso in tutte le schede.
+
+## File di grandi dimensioni
+
+I file fino a 32 MiB si aprono per intero. I file più grandi si aprono a pagine in sola lettura. La numerazione delle righe riparte a ogni pagina e la ricerca di testo copre l’intero file. Per i file fino a 256 MiB, scegli **Abilita modifica e viste** per caricare l’intero documento.
+
+L’editor virtualizzato consente di modificare più righe alla volta. Se una riga supera 65.536 unità di codice UTF-16, usa la matita per modificare singole sezioni.
 
 ## Viste e modifica
 
@@ -24,6 +32,8 @@ Visor Config è un’applicazione semplice e multipiattaforma per visualizzare, 
 | Tabella | Consulta e modifica le righe di un elenco di oggetti con gli stessi campi. |
 
 ![Vista ad albero con due profili di esempio](docs/images/tree.png)
+
+Premi **Ctrl+F** (**⌘F** su macOS) per cercare e **Invio** per passare al risultato successivo. Dopo l’ultimo risultato torni al primo. Attiva **Mostra minimappa** nelle impostazioni per spostarti con un clic o trascinando.
 
 Cerca nel documento attivo per testo o JSONPath. La barra di stato mostra gli errori di sintassi. Per JSON, usa l’opzione dello schema per convalidare il documento con un JSON Schema. Per confrontare due versioni, apri i file in schede separate e avvia il confronto JSON. Le modifiche sono evidenziate una accanto all’altra.
 

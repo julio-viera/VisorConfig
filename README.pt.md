@@ -11,8 +11,16 @@ O Visor Config é um aplicativo simples e multiplataforma para visualizar, edita
 ## Arquivos e abas
 
 - **Formatos** — JSON, JSONC, YAML (`.yaml`, `.yml`), TOML, INI (`.ini`, `.cfg`), dotenv (`.env`, `.env.local`) e Java Properties (`.properties`).
-- **Abas** — Abra vários arquivos em abas separadas. Cada aba mantém seu próprio formato e esquema.
+- **Abas** — A nova aba exibe um indicador de carregamento enquanto o arquivo abre. Cada aba mantém o formato, o esquema, a posição do cursor, a seleção e a posição de rolagem.
 - **Comparação** - Compare duas abas lado a lado, com destaque das diferenças e navegação entre elas.
+
+Ao sair, **Descartar** afeta apenas o documento indicado. **Descartar todas as alterações** fecha o aplicativo sem salvar as alterações pendentes em nenhuma aba.
+
+## Arquivos grandes
+
+Arquivos de até 32 MiB abrem por inteiro. Arquivos maiores abrem em páginas somente para leitura. A numeração das linhas recomeça em cada página e a busca de texto percorre o arquivo inteiro. Para arquivos de até 256 MiB, escolha **Ativar edição e visualizações** para carregar todo o documento.
+
+O editor virtualizado permite editar várias linhas de uma vez. Se alguma linha ultrapassar 65.536 unidades de código UTF-16, use o lápis para editar por trechos.
 
 ## Visualizações e edição
 
@@ -24,6 +32,8 @@ O Visor Config é um aplicativo simples e multiplataforma para visualizar, edita
 | Tabela | Consulte e edite linhas de uma lista de objetos com os mesmos campos. |
 
 ![Árvore com dois perfis de exemplo](docs/images/tree.png)
+
+Pressione **Ctrl+F** (**⌘F** no macOS) para buscar e **Enter** para avançar ao próximo resultado. Após o último, a busca volta ao primeiro. Ative **Mostrar minimapa** nas configurações para navegar com cliques ou arrastando.
 
 Busque no documento ativo por texto ou JSONPath. A barra de status mostra erros de sintaxe. Para JSON, use a opção de esquema para validar o documento com um JSON Schema. Para comparar versões, abra os arquivos em abas separadas e inicie a comparação JSON. As alterações aparecem destacadas lado a lado.
 
