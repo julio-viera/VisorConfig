@@ -2,12 +2,14 @@ import '../models/json_standard.dart';
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show AppExitResponse;
+import 'dart:ui' show AppExitResponse, AppExitType;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:window_manager/window_manager.dart'
+    show WindowListener, windowManager;
 
 import '../controllers/document_file_controller.dart';
 import '../controllers/editor_document_controller.dart';
@@ -16,6 +18,7 @@ import '../l10n/app_strings.dart';
 import '../models/config_format.dart';
 import '../models/font_preferences.dart';
 import '../models/json_document.dart';
+import '../utils/source_segments.dart';
 import '../models/launch_request.dart';
 import '../services/graph_renderer.dart';
 import '../themes/code_palette.dart';
@@ -28,9 +31,12 @@ import '../widgets/editor/document_tabs.dart';
 import '../widgets/editor/document_toolbar.dart';
 import '../widgets/editor/graph_document_view.dart';
 import '../widgets/editor/raw_editor.dart';
+import '../widgets/editor/paged_document_view.dart';
 import '../widgets/editor/table_document_view.dart';
 import '../widgets/editor/tree_document_view.dart';
 import '../widgets/workspace_status_bar.dart';
+
+enum _CloseDecision { cancel, discard, discardAll, save }
 
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({
@@ -46,10 +52,13 @@ class WorkspaceScreen extends StatefulWidget {
     this.indentWithTabs = false,
     this.onIndentation,
     this.showWhitespace = false,
+    this.showMinimap = false,
     this.onWhitespace,
+    this.onMinimap,
     this.lastOpenDirectory,
     this.onOpenDirectory,
     this.beforeExit,
+    this.exitApplication,
     this.launch = const LaunchResult(),
     this.externalLaunches,
     this.desktopTitleBar = false,
@@ -67,8 +76,11 @@ class WorkspaceScreen extends StatefulWidget {
   final bool indentWithTabs;
   final ValueChanged<bool>? onIndentation;
   final bool showWhitespace;
+  final bool showMinimap;
   final ValueChanged<bool>? onWhitespace;
+  final ValueChanged<bool>? onMinimap;
   final Future<void> Function()? beforeExit;
+  final Future<AppExitResponse> Function(AppExitType)? exitApplication;
   final LaunchResult launch;
   final Stream<LaunchResult>? externalLaunches;
   final void Function(ThemeMode, String, double) onSettings;
@@ -77,7 +89,7 @@ class WorkspaceScreen extends StatefulWidget {
 }
 
 class _WorkspaceState extends State<WorkspaceScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, WindowListener {
   late final DocumentFileController fileController;
   final workspace = WorkspaceController();
   StreamSubscription<void>? launchSubscription;
@@ -96,21 +108,26 @@ class _WorkspaceState extends State<WorkspaceScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.desktopTitleBar && Platform.isLinux) {
+      windowManager.addListener(this);
+    }
     workspace.addListener(changed);
     fileController = DocumentFileController(
       workspace: workspace,
       lastOpenDirectory: widget.lastOpenDirectory,
       onOpenDirectory: (directory) async =>
           widget.onOpenDirectory?.call(directory),
-      canDiscard: canDiscard,
+      ensureDocument: addDocument,
       confirmReload: confirmReload,
       message: message,
       changed: changed,
       revealActiveTab: revealActiveTab,
-      disposeDetached: (document) => WidgetsBinding.instance
-          .addPostFrameCallback((_) => document.dispose()),
     );
-    openLaunch(widget.launch);
+    if (widget.launch.documents.any((d) => d.deferred)) {
+      unawaited(openExternalLaunch(widget.launch));
+    } else {
+      openLaunch(widget.launch);
+    }
     if (docs.isEmpty) addDocument();
     launchSubscription = widget.externalLaunches
         ?.asyncMap(openExternalLaunch)
@@ -121,21 +138,19 @@ class _WorkspaceState extends State<WorkspaceScreen>
     final issues = <LaunchIssue>[];
     for (final document in launch.documents) {
       if (!mounted) return;
-      if (await fileController.focusOpenFileAsync(document.path)) continue;
-      if (!mounted) return;
       try {
-        final text = document.deferred
-            ? await fileController.files.readPath(document.path!)
-            : document.text;
-        if (!mounted) return;
-        if (document.deferred &&
+        if (document.deferred) {
+          await fileController.openFile(XFile(document.path!), checkType: true);
+          continue;
+        }
+        if (document.path != null &&
             await fileController.focusOpenFileAsync(document.path)) {
           continue;
         }
         if (!mounted) return;
         addDocument(
           name: document.name,
-          text: text,
+          text: document.text,
           path: document.path,
           unsaved: document.unsaved,
         );
@@ -210,6 +225,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
       unsaved: unsaved,
     );
     if (text == null) {
+      d.isStarter = true;
       d.editor.selection = TextSelection.collapsed(offset: 2 + indent.length);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !d.closed && identical(doc, d)) {
@@ -245,6 +261,29 @@ class _WorkspaceState extends State<WorkspaceScreen>
   void selectDocument(int index) {
     workspace.select(index);
     revealActiveTab();
+    final selected = doc;
+    if (selected.mode == 'raw' &&
+        (selected.lineSelection != null || selected.editor.selection.isValid)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !selected.closed && identical(doc, selected)) {
+          final scroll = selected.rawScroll;
+          if (!scroll.hasClients) return;
+          // Flutter scrolls a TextField to its caret on focus. Respect a
+          // viewport that the user deliberately scrolled away from it.
+          if (!selected.useLineEditor) {
+            final offset = selected.editor.selection.extentOffset;
+            if (offset < 0) return;
+            final height = EditorTextMetrics(context).lineHeight;
+            final y = selected.lineAt(offset) * height;
+            if (y + height < scroll.offset ||
+                y > scroll.offset + scroll.position.viewportDimension) {
+              return;
+            }
+          }
+          selected.rawFocus.requestFocus();
+        }
+      });
+    }
   }
 
   void scrollTabs(int direction) {
@@ -260,6 +299,9 @@ class _WorkspaceState extends State<WorkspaceScreen>
 
   @override
   void dispose() {
+    if (widget.desktopTitleBar && Platform.isLinux) {
+      windowManager.removeListener(this);
+    }
     WidgetsBinding.instance.removeObserver(this);
     launchSubscription?.cancel();
     tabsScroll.dispose();
@@ -269,10 +311,46 @@ class _WorkspaceState extends State<WorkspaceScreen>
     super.dispose();
   }
 
+  bool _checkingExit = false;
+
+  @override
+  Future<void> onWindowClose() async {
+    // A canceled System.exitApplication can leave the Linux engine's
+    // request pending. Ask Flutter observers before contacting the engine.
+    final binding = WidgetsBinding.instance;
+    if (await binding.handleRequestAppExit() != AppExitResponse.exit ||
+        !mounted) {
+      return;
+    }
+    await (widget.exitApplication ?? binding.exitApplication)(
+      AppExitType.required,
+    );
+  }
+
   @override
   Future<AppExitResponse> didRequestAppExit() async {
+    if (_checkingExit) return AppExitResponse.cancel;
+    _checkingExit = true;
+    try {
+      return await _confirmExit();
+    } catch (error) {
+      if (mounted) message(error);
+      return AppExitResponse.cancel;
+    } finally {
+      _checkingExit = false;
+    }
+  }
+
+  Future<AppExitResponse> _confirmExit() async {
+    var discardAll = false;
     for (final d in List.of(docs)) {
-      if (!await canDiscard(d)) return AppExitResponse.cancel;
+      final decision = await confirmClose(
+        d,
+        exiting: true,
+        discardAll: discardAll,
+      );
+      if (decision == _CloseDecision.cancel) return AppExitResponse.cancel;
+      if (decision == _CloseDecision.discardAll) discardAll = true;
     }
     await widget.beforeExit?.call();
     return AppExitResponse.exit;
@@ -285,38 +363,52 @@ class _WorkspaceState extends State<WorkspaceScreen>
     }
   }
 
-  Future<bool> canDiscard(EditorDocumentController d) async {
+  Future<_CloseDecision> confirmClose(
+    EditorDocumentController d, {
+    bool exiting = false,
+    bool discardAll = false,
+  }) async {
     final pending = fileController.pendingSave(d);
     if (pending != null) await pending;
-    if (!mounted || d.closed) return false;
-    if (!d.dirty) return true;
-    final answer = await showDialog<String>(
+    if (!mounted || d.closed) return _CloseDecision.cancel;
+    if (discardAll || !d.dirty) return _CloseDecision.discard;
+    final answer = await showDialog<_CloseDecision>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(tr('Cambios sin guardar', 'Unsaved changes')),
         content: Text(d.name),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, 'cancel'),
+            onPressed: () => Navigator.pop(context, _CloseDecision.cancel),
             child: Text(tr('Cancelar', 'Cancel')),
           ),
           TextButton(
-            onPressed: () => Navigator.pop(context, 'discard'),
+            onPressed: () => Navigator.pop(context, _CloseDecision.discard),
             child: Text(tr('Descartar', 'Discard')),
           ),
+          if (exiting)
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(context, _CloseDecision.discardAll),
+              child: Text(
+                tr('Descartar todos los cambios', 'Discard all changes'),
+              ),
+            ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, 'save'),
+            onPressed: () => Navigator.pop(context, _CloseDecision.save),
             child: Text(tr('Guardar', 'Save')),
           ),
         ],
       ),
     );
-    if (answer == 'save') return await save(d) && !d.dirty;
-    return answer == 'discard';
+    if (answer == _CloseDecision.save && (!await save(d) || d.dirty)) {
+      return _CloseDecision.cancel;
+    }
+    return answer ?? _CloseDecision.cancel;
   }
 
   Future<void> close(EditorDocumentController d) async {
-    if (!await canDiscard(d) || !mounted) return;
+    if (await confirmClose(d) == _CloseDecision.cancel || !mounted) return;
     workspace.remove(d);
     if (docs.isEmpty) {
       addDocument();
@@ -375,11 +467,58 @@ class _WorkspaceState extends State<WorkspaceScreen>
     ),
   );
 
+  Future<void> editSegment(
+    EditorDocumentController d,
+    int start,
+    int end,
+  ) async {
+    final original = d.editor.text;
+    final initial = original.substring(start, end);
+    final replacement = await showDialog<String>(
+      context: context,
+      builder: (_) => JsonInputDialog(
+        title: tr('Editar fragmento', 'Edit section'),
+        initialText: initial,
+        validateSyntax: false,
+        cancelLabel: tr('Cancelar', 'Cancel'),
+        applyLabel: tr('Aplicar', 'Apply'),
+      ),
+    );
+    if (replacement == null || replacement == initial || d.closed) return;
+    if (original != d.editor.text) {
+      message(
+        tr(
+          'El documento cambió; vuelve a abrir el editor del nodo.',
+          'Document changed; reopen the node editor.',
+        ),
+      );
+      return;
+    }
+    d.editor.text = original.replaceRange(start, end, replacement);
+  }
+
   Future<void> editNode(JsonNode node) async {
     final d = doc;
     final revision = d.revision;
     final result = d.result;
     if (result == null || result.byPath[node.path] != node) return;
+    if (node.end - node.start > 1000000) {
+      setState(() => d.mode = 'raw');
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || d.closed || !d.rawScroll.hasClients) return;
+        if (d.useLineEditor) {
+          d.editor.selection = TextSelection.collapsed(offset: node.start);
+          d.rawFocus.requestFocus();
+          return;
+        }
+        final index = rowForOffset(d.sourceSegments, node.start);
+        final height = EditorTextMetrics(context).lineHeight;
+        d.rawScroll.jumpTo(
+          (index * height).clamp(0.0, d.rawScroll.position.maxScrollExtent),
+        );
+      });
+      return;
+    }
     final format = result.format;
     final String initial;
     try {
@@ -499,7 +638,9 @@ class _WorkspaceState extends State<WorkspaceScreen>
       indentWithTabs: widget.indentWithTabs,
       onIndentation: widget.onIndentation,
       showWhitespace: widget.showWhitespace,
+      showMinimap: widget.showMinimap,
       onWhitespace: widget.onWhitespace,
+      onMinimap: widget.onMinimap,
     ),
   );
 
@@ -521,16 +662,20 @@ class _WorkspaceState extends State<WorkspaceScreen>
       parent = nodes[parent].parent;
     }
     if (d.mode == 'tree' && d.scroll.hasClients) {
-      final index = d.visible.indexWhere((n) => n.path == node.path);
+      // The current scroll extent still excludes newly expanded rows.
+      final rows = d.visible;
+      final index = rows.indexWhere((n) => n.path == node.path);
+      const height = TreeDocumentView.rowHeight;
+      final extent = rows.length * height - d.scroll.position.viewportDimension;
       d.scroll.animateTo(
-        (index * 44.0).clamp(0, d.scroll.position.maxScrollExtent),
+        (index * height).clamp(0.0, extent < 0 ? 0.0 : extent),
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
       );
     }
-    if (d.mode == 'raw' && d.rawScroll.hasClients) {
+    if (d.mode == 'raw' && !d.useLineEditor && d.rawScroll.hasClients) {
       final line = d.editor.text.length > 1000000
-          ? d.sourceSegments.indexWhere((segment) => segment.end >= node.start)
+          ? rowForOffset(d.sourceSegments, node.start)
           : '\n'.allMatches(d.editor.text.substring(0, node.start)).length;
       final height = EditorTextMetrics(context).lineHeight;
       d.rawScroll.animateTo(
@@ -612,8 +757,22 @@ class _WorkspaceState extends State<WorkspaceScreen>
     final result = d.result;
     final palette = CodePalette.of(context);
     final hasError = !d.parsing && result != null && !result.valid;
+    void focusSearch() {
+      if (d.loading) return;
+      d.searchFocus.requestFocus();
+      d.search.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: d.search.text.length,
+      );
+    }
+
     return CallbackShortcuts(
       bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            focusSearch,
+        if (Platform.isMacOS)
+          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
+              focusSearch,
         const SingleActivator(LogicalKeyboardKey.keyN, control: true): () =>
             addDocument(),
         const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
@@ -654,7 +813,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                                     : palette.inactiveTabText,
                               ),
                               onTap: () {
-                                workspace.select(i);
+                                selectDocument(i);
                                 Navigator.pop(context);
                               },
                             ),
@@ -709,6 +868,7 @@ class _WorkspaceState extends State<WorkspaceScreen>
                       onScroll: scrollTabs,
                       onSelect: selectDocument,
                       onClose: close,
+                      onCloseWindow: onWindowClose,
                       onNew: () => addDocument(),
                       onSettings: settings,
                       comparisonButton: comparisonButton(),
@@ -746,22 +906,38 @@ class _WorkspaceState extends State<WorkspaceScreen>
                         ],
                       ),
                     ),
-                  DocumentToolbar(
-                    document: d,
-                    language: languageCode,
-                    onOpen: () => open(),
-                    onSave: () => save(d),
-                    onSaveAs: () => save(d, saveAs: true),
-                    onSchema: editSchema,
-                    onExport: export,
-                    onNavigateMatch: navigateMatch,
-                    onChanged: changed,
-                  ),
+                  if (!d.loading && !d.paginated)
+                    DocumentToolbar(
+                      document: d,
+                      language: languageCode,
+                      onOpen: () => open(),
+                      onSave: () => save(d),
+                      onSaveAs: () => save(d, saveAs: true),
+                      onSchema: editSchema,
+                      onExport: export,
+                      onNavigateMatch: navigateMatch,
+                      onChanged: changed,
+                    ),
                   const Divider(height: 1),
                   Expanded(
                     child: KeyedSubtree(
                       key: ObjectKey(d),
-                      child: d.mode == 'raw'
+                      child: d.loading
+                          ? const Center(
+                              child: CircularProgressIndicator(
+                                key: Key('file-loading'),
+                              ),
+                            )
+                          : d.paginated
+                          ? PagedDocumentView(
+                              onEnableEditing: () =>
+                                  fileController.enableEditing(d),
+                              document: d,
+                              language: languageCode,
+                              onOpen: () => open(),
+                              showMinimap: widget.showMinimap,
+                            )
+                          : d.mode == 'raw'
                           ? rawView(d)
                           : result == null ||
                                 result.error != null ||
@@ -804,7 +980,8 @@ class _WorkspaceState extends State<WorkspaceScreen>
                     saving: fileController.pendingSave(d) != null,
                     valid: result?.valid == true,
                     hasError: hasError,
-                    characters: d.editor.text.length,
+                    characters: d.editor.textLength,
+                    fileBytes: d.paged?.source.length,
                     language: languageCode,
                     onAbout: about,
                   ),
@@ -825,12 +1002,16 @@ class _WorkspaceState extends State<WorkspaceScreen>
   );
 
   String status(EditorDocumentController d) {
+    if (d.paginated) return tr('Solo lectura', 'Read-only');
+    if (d.loading) return tr('Cargando archivo…', 'Loading file…');
     final r = d.result;
     if (d.parsing) return tr('Validando…', 'Validating…');
     if (r?.error != null) {
-      final offset = (r!.offset ?? 0).clamp(0, d.editor.text.length);
-      final before = d.editor.text.substring(0, offset);
-      return '${tr('Línea', 'Line')} ${'\n'.allMatches(before).length + 1}, ${tr('columna', 'column')} ${offset - before.lastIndexOf('\n')}: ${AppStrings(languageCode).error(r.error!)}';
+      if (r!.offset == null) return AppStrings(languageCode).error(r.error!);
+      final offset = r.offset!.clamp(0, d.editor.text.length);
+      final line = d.lineAt(offset);
+      final column = offset - d.lineStarts[line] + 1;
+      return '${tr('Línea', 'Line')} ${line + 1}, ${tr('columna', 'column')} $column: ${AppStrings(languageCode).error(r.error!)}';
     }
     if (r == null) return '';
     if (r.issues.isNotEmpty) return r.issues.join(' · ');
@@ -848,14 +1029,16 @@ class _WorkspaceState extends State<WorkspaceScreen>
   Widget rawView(EditorDocumentController d) => RawEditor(
     document: d,
     showWhitespace: widget.showWhitespace,
+    showMinimap: widget.showMinimap,
     indentWithTabs: widget.indentWithTabs,
     hint: tr(
       'Pega una configuración aquí o abre un archivo…',
       'Paste configuration here or open a file…',
     ),
+    onEditSegment: (start, end) => editSegment(d, start, end),
     largeNotice: tr(
-      'Documento grande: Texto en solo lectura. Edita nodos en Árbol, Grafo o Tabla.',
-      'Large document: Raw is read-only. Edit nodes in Tree, Graph or Table.',
+      'Usa el lápiz para editar un fragmento del documento.',
+      'Use the pencil to edit a section of the document.',
     ),
   );
 }

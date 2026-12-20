@@ -1,5 +1,4 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../app_info.dart';
 import '../controllers/settings_controller.dart';
@@ -115,7 +114,9 @@ class _VisorConfigAppState extends State<VisorConfigApp> {
       indentWithTabs: settings.indentWithTabs,
       onIndentation: settings.updateIndentation,
       showWhitespace: settings.showWhitespace,
+      showMinimap: settings.showMinimap,
       onWhitespace: settings.updateWhitespace,
+      onMinimap: settings.updateMinimap,
       onSettings: settings.update,
     ),
   );

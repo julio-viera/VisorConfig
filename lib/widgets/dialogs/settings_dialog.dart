@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_strings.dart';
 import '../../models/app_settings.dart';
@@ -20,7 +20,9 @@ class SettingsDialog extends StatefulWidget {
     this.indentWithTabs = false,
     this.onIndentation,
     this.showWhitespace = false,
+    this.showMinimap = false,
     this.onWhitespace,
+    this.onMinimap,
   });
   final ThemeMode theme;
   final String language, colorTheme;
@@ -32,7 +34,9 @@ class SettingsDialog extends StatefulWidget {
   final bool indentWithTabs;
   final ValueChanged<bool>? onIndentation;
   final bool showWhitespace;
+  final bool showMinimap;
   final ValueChanged<bool>? onWhitespace;
+  final ValueChanged<bool>? onMinimap;
   @override
   State<SettingsDialog> createState() => _SettingsDialogState();
 }
@@ -44,6 +48,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
   late String colors = widget.colorTheme;
   late bool indentWithTabs = widget.indentWithTabs;
   late bool showWhitespace = widget.showWhitespace;
+  late bool showMinimap = widget.showMinimap;
   String tr(String es, String en) => AppStrings(
     resolveLanguage(
       language,
@@ -170,6 +175,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
               onChanged: (value) {
                 setState(() => showWhitespace = value);
                 widget.onWhitespace?.call(value);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(tr('Mostrar minimapa', 'Show minimap')),
+              value: showMinimap,
+              onChanged: (value) {
+                setState(() => showMinimap = value);
+                widget.onMinimap?.call(value);
               },
             ),
             const SizedBox(height: 20),

@@ -20,12 +20,14 @@ class WorkspaceController extends ChangeNotifier {
     String? name,
     String text = '',
     String? path,
+    String? loadingPath,
     bool unsaved = false,
   }) {
     final document = EditorDocumentController(
       name ?? '$untitledLabel ${++_sequence}',
       text: text,
       path: path,
+      loadingPath: loadingPath,
     )..addListener(notifyListeners);
     if (unsaved) document.savedText = '';
     _documents.add(document);

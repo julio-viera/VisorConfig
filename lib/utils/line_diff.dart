@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'source_segments.dart';
+
 class DiffRow {
   const DiffRow(this.leftNumber, this.left, this.rightNumber, this.right);
   final int? leftNumber, rightNumber;
@@ -128,13 +130,33 @@ List<DiffRow> compareLines(List<String> documents) {
 
   align(0, a.length, 0, b.length);
   final rows = <DiffRow>[];
+  void addRow(DiffRow row) {
+    final left = row.left, right = row.right;
+    if ((left?.length ?? 0) <= 4096 && (right?.length ?? 0) <= 4096) {
+      rows.add(row);
+      return;
+    }
+    // Keep both panes aligned without laying out a multi-megabyte paragraph.
+    final l = splitSource(left ?? ''), r = splitSource(right ?? '');
+    for (var i = 0; i < l.length || i < r.length; i++) {
+      rows.add(
+        DiffRow(
+          i < l.length ? row.leftNumber : null,
+          i < l.length ? left?.substring(l[i].start, l[i].end) : null,
+          i < r.length ? row.rightNumber : null,
+          i < r.length ? right?.substring(r[i].start, r[i].end) : null,
+        ),
+      );
+    }
+  }
+
   final removed = <int>[], added = <int>[];
   void flush() {
     final count = removed.length > added.length ? removed.length : added.length;
     for (var i = 0; i < count; i++) {
       final l = i < removed.length ? removed[i] : null;
       final r = i < added.length ? added[i] : null;
-      rows.add(
+      addRow(
         DiffRow(
           l == null ? null : l + 1,
           l == null ? null : a[l],
@@ -150,7 +172,7 @@ List<DiffRow> compareLines(List<String> documents) {
   for (final op in operations) {
     if (op.$1 != null && op.$2 != null) {
       flush();
-      rows.add(DiffRow(op.$1! + 1, a[op.$1!], op.$2! + 1, b[op.$2!]));
+      addRow(DiffRow(op.$1! + 1, a[op.$1!], op.$2! + 1, b[op.$2!]));
     } else if (op.$1 != null) {
       removed.add(op.$1!);
     } else {

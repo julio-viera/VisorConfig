@@ -5,6 +5,7 @@ import 'package:toml/toml.dart';
 import 'package:yaml/yaml.dart';
 
 import '../models/config_format.dart';
+import '../models/document_limits.dart';
 import '../models/json_document.dart';
 
 typedef _Range = ({int start, int end, int? keyStart});
@@ -25,6 +26,7 @@ ParseResult parseConfig(String text, ConfigFormat format) {
       inherited: (start: 0, end: text.length, keyStart: null),
       ranges: ranges,
       nodes: nodes,
+      maxNodes: nodeLimit(text.length),
     );
     return ParseResult(
       value: nodes.first.value,
@@ -58,6 +60,7 @@ dynamic _buildNodes(
   required _Range inherited,
   required Map<String, _Range> ranges,
   required List<JsonNode> nodes,
+  required int maxNodes,
   int? keyStart,
 }) {
   final range = source is YamlNode
@@ -67,12 +70,8 @@ dynamic _buildNodes(
           keyStart: keyStart,
         )
       : ranges[path] ?? inherited;
-  if (depth > 256 || nodes.length >= 100000) {
-    throw FormatException(
-      'Document exceeds the depth or node limit',
-      null,
-      range.start,
-    );
+  if (depth > 256 || nodes.length >= maxNodes) {
+    throw const FormatException('Document exceeds the depth or node limit');
   }
   final index = nodes.length;
   nodes.add(JsonNode(path, label, range.start, range.end, depth, parent, null));
@@ -92,6 +91,7 @@ dynamic _buildNodes(
         inherited: (start: range.start, end: range.end, keyStart: null),
         ranges: ranges,
         nodes: nodes,
+        maxNodes: maxNodes,
         keyStart: keyOffset,
       );
   final native = switch (value) {

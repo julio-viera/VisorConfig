@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../models/config_format.dart';
+import '../models/document_limits.dart';
 import '../models/json_document.dart';
 
 final _lineBreak = RegExp(r'\r\n?|\n');
@@ -58,12 +59,8 @@ ParseResult parseKeyValueConfig(String text, ConfigFormat format) {
           format == ConfigFormat.properties && line.startsWith('!')) {
         continue;
       }
-      if (nodes.length >= 100000) {
-        throw FormatException(
-          'Document exceeds the node limit',
-          text,
-          lineStart,
-        );
+      if (nodes.length >= nodeLimit(text.length)) {
+        throw const FormatException('Document exceeds the depth or node limit');
       }
       if (format == ConfigFormat.ini && line.startsWith('[')) {
         final name = _iniSection.firstMatch(line.trimRight())?.group(1)?.trim();

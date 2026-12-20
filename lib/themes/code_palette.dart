@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Opaque colors keep source text legible on editor and diff backgrounds.
 class CodePalette extends ThemeExtension<CodePalette> {

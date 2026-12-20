@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/controllers/json_editor_controller.dart';
 import 'package:visor_config/models/app_settings.dart';
@@ -7,6 +7,8 @@ import 'package:visor_config/themes/code_palette.dart';
 import 'package:visor_config/widgets/editor/raw_editor.dart';
 
 import 'dart:math' as math;
+
+import 'widget_helpers.dart';
 
 double contrast(Color a, Color b) {
   final x = a.computeLuminance(), y = b.computeLuminance();
@@ -102,11 +104,7 @@ void main() {
           find.byKey(const Key('json-editor')),
           '{\n "bad":,\n}',
         );
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 150)),
-        );
-        await tester.pumpAndSettle();
+        await tester.waitForDocument();
         final status = tester.widget<Text>(
           find.byKey(const Key('parse-status')),
         );
@@ -125,11 +123,7 @@ void main() {
           find.byKey(const Key('json-editor')),
           '{\n "good": 1\n}',
         );
-        await tester.pump(const Duration(milliseconds: 350));
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 150)),
-        );
-        await tester.pumpAndSettle();
+        await tester.waitForDocument();
         painter =
             tester
                     .widget<CustomPaint>(

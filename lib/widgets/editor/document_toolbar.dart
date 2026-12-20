@@ -2,14 +2,30 @@ import '../../models/config_format.dart';
 import '../../models/json_standard.dart';
 
 import 'dart:convert';
+import 'dart:isolate';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../controllers/editor_document_controller.dart';
 import '../../l10n/app_strings.dart';
 import '../../utils/document_export.dart';
 import '../../services/key_value_config.dart';
+
+String _jsonText(Object? value, bool pretty) => pretty
+    ? const JsonEncoder.withIndent('  ').convert(value)
+    : jsonEncode(value);
+
+Future<String> _largeJsonText(Object? value, bool pretty) =>
+    Isolate.run(() => _jsonText(value, pretty));
+
+Future<void> _formatJson(EditorDocumentController d, bool pretty) async {
+  final result = d.result!;
+  final text = d.editor.text.length > 1000000
+      ? await _largeJsonText(result.value, pretty)
+      : _jsonText(result.value, pretty);
+  if (!d.closed && d.result == result) d.editor.text = text;
+}
 
 class DocumentToolbar extends StatelessWidget {
   const DocumentToolbar({
@@ -123,11 +139,13 @@ class DocumentToolbar extends StatelessWidget {
                       child: TextField(
                         key: const Key('document-search'),
                         controller: d.search,
+                        focusNode: d.searchFocus,
                         onChanged: (_) {
                           d.currentMatch = 0;
                           d.updateSearch();
                         },
-                        onSubmitted: (_) => onNavigateMatch(1),
+                        // Override the default completion that unfocuses the field.
+                        onEditingComplete: () => onNavigateMatch(1),
                         decoration: InputDecoration(
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
@@ -216,8 +234,7 @@ class DocumentToolbar extends StatelessWidget {
                       final result = d.result!;
                       final format = result.format;
                       if (format == ConfigFormat.json) {
-                        d.editor.text = const JsonEncoder.withIndent('  ')
-                            .convert(result.value);
+                        await _formatJson(d, true);
                         return;
                       }
                       final confirmed = await showDialog<bool>(
@@ -266,7 +283,7 @@ class DocumentToolbar extends StatelessWidget {
               Icons.compress,
               tr('Minificar', 'Minify'),
               valid && d.format == ConfigFormat.json
-                  ? () => d.editor.text = jsonEncode(d.result!.value)
+                  ? () => _formatJson(d, false)
                   : null,
             ),
             button(Icons.content_paste, tr('Pegar', 'Paste'), () async {

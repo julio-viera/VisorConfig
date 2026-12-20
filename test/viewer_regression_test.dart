@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/services/graph_renderer.dart';
 import 'package:visor_config/services/json_parser.dart';
@@ -6,6 +6,8 @@ import 'package:visor_config/widgets/dialogs/comparison_dialog.dart';
 import 'package:visor_config/widgets/graph/graph_view.dart';
 
 import 'dart:ui' as ui;
+
+import 'widget_helpers.dart';
 
 void main() {
   final nodes = parseDocument({
@@ -83,9 +85,7 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 150)),
-      );
+      await tester.waitForWidget(find.byKey(const Key('diff-left')));
       await tester.pumpAndSettle();
       final navigation = find.byKey(const Key('diff-navigation-bar'));
       final names = find.byKey(const Key('diff-file-names'));
@@ -139,9 +139,7 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 150)),
-      );
+      await tester.waitForWidget(find.byKey(const Key('diff-left')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('diff-next')));
       await tester.pumpAndSettle();
@@ -177,9 +175,7 @@ void main() {
         ),
       ),
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
+    await tester.waitForWidget(find.byKey(const Key('diff-left')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('diff-next')), findsNothing);
     expect(find.byKey(const Key('diff-previous')), findsNothing);

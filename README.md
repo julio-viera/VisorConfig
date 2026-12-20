@@ -11,8 +11,16 @@ Visor Config is a simple, cross-platform application for viewing, editing, valid
 ## Files and tabs
 
 - **Formats** — JSON, JSONC, YAML (`.yaml`, `.yml`), TOML, INI (`.ini`, `.cfg`), dotenv (`.env`, `.env.local`), and Java Properties (`.properties`).
-- **Tabs** — Open multiple files in separate tabs. Each tab keeps its own format and schema.
+- **Tabs** — A loading indicator appears in the new tab while the file opens. Each tab remembers its format, schema, cursor, selection and scroll position.
 - **Comparison** - Compare two tabs side by side, with highlighted differences and controls to move between them.
+
+When quitting, **Discard** applies only to the named document. **Discard all changes** closes the app without saving pending edits in any tab.
+
+## Large files
+
+Files up to 32 MiB open in full. Larger files open in read-only pages. Line numbers restart on each page and text search covers the whole file. For files up to 256 MiB, choose **Enable editing and views** to load the full document.
+
+The virtualized editor lets you edit multiple lines directly. If any line exceeds 65,536 UTF-16 code units, use the pencil to edit individual sections.
 
 ## Views and editing
 
@@ -24,6 +32,8 @@ Visor Config is a simple, cross-platform application for viewing, editing, valid
 | Table | View and edit rows in a list of objects with matching fields. |
 
 ![Tree view with two example profiles](docs/images/tree.png)
+
+Press **Ctrl+F** (**⌘F** on macOS) to search and **Enter** to advance to the next match. After the last match, search returns to the first. Turn on **Show minimap** in settings to navigate by clicking or dragging.
 
 Search within the active document by text or JSONPath. The status bar shows syntax errors. For JSON, use **Schema** to validate against a JSON Schema. To compare revisions, open both files in separate tabs and select **Compare JSON** to see highlighted changes side by side.
 

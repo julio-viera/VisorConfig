@@ -1,8 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:toml/toml.dart';
+import 'package:re_editor/re_editor.dart' show CodeLineSelection;
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
@@ -10,24 +11,63 @@ import '../models/config_format.dart';
 import '../models/json_document.dart';
 import '../models/json_standard.dart';
 import '../models/source_segment.dart';
+import '../models/piece_table.dart';
 import '../services/document_search.dart';
 import '../services/json_parser.dart';
 import '../services/key_value_config.dart';
 import '../services/isolate_job.dart';
+import '../services/paged_file.dart';
 import '../utils/document_export.dart';
 import '../utils/source_segments.dart';
+import 'paged_document_controller.dart';
 import 'json_editor_controller.dart';
 
 class EditorDocumentController extends ChangeNotifier {
-  EditorDocumentController(this.name, {String text = '', this.path})
-    : savedText = text,
-      editor = JsonEditorController(text: text) {
+  EditorDocumentController(
+    this.name, {
+    String text = '',
+    this.path,
+    this.loadingPath,
+  }) : savedText = text,
+       editor = JsonEditorController(text: text) {
     _lastText = text;
     editor.format = format;
     editor.jsonComments = standard == jsonSchemaWithComments;
     editor.addListener(_changed);
+    if (!loading) validate();
+  }
+  String? loadingPath;
+  bool get loading => loadingPath != null;
+  bool isStarter = false;
+
+  PagedDocumentController? paged;
+  String get rawText => paged?.text ?? editor.text;
+  bool get paginated => paged != null;
+
+  bool expandedFile = false;
+
+  void enableEditing(String text) {
+    paged!.dispose();
+    paged = null;
+    expandedFile = true;
+    savedText = text;
+    editor.text = text;
     validate();
   }
+
+  void finishLoading(String text, {PagedFile? pages}) {
+    path = loadingPath;
+    loadingPath = null;
+    if (pages != null) {
+      paged = PagedDocumentController(pages, text);
+      notifyListeners();
+      return;
+    }
+    savedText = text;
+    editor.text = text;
+    validate();
+  }
+
   String name;
   String? path;
   ConfigFormat? formatOverride;
@@ -35,16 +75,21 @@ class EditorDocumentController extends ChangeNotifier {
       formatOverride ??
       ConfigFormat.fromPath(path) ??
       ConfigFormat.fromPath(name) ??
-      ConfigFormat.detect(editor.text);
+      ConfigFormat.detect(editor.pieces?.slice(0, 8192) ?? editor.text);
   String savedText;
   final JsonEditorController editor;
   final search = TextEditingController();
-  final scroll = ScrollController();
-  final rawScroll = ScrollController();
+  final ScrollController scroll = _DocumentScrollController();
+  final ScrollController horizontalScroll = _DocumentScrollController();
+  final ScrollController rawScroll = _DocumentScrollController();
+  final searchFocus = FocusNode();
   final rawFocus = FocusNode();
+  CodeLineSelection? lineSelection;
   final graphTransform = TransformationController();
   String graphRoot = r'$';
-  final tableScroll = ScrollController();
+  final ScrollController tableScroll = _DocumentScrollController();
+  final ScrollController tableHorizontalScroll = _DocumentScrollController();
+  String? selectedTable;
   String mode = 'raw', schema = '';
   String? _standard;
   String get standard =>
@@ -70,8 +115,32 @@ class EditorDocumentController extends ChangeNotifier {
   int _searchRevision = 0;
   bool searchTruncated = false;
   bool closed = false;
-  bool get dirty => editor.text != savedText;
-  String _lastText = '';
+  bool get dirty =>
+      !(editor.pieces?.matches(savedText) ?? (editor.text == savedText));
+  String? _lastText;
+  static const maxLineLength = 65536;
+  bool get useLineEditor =>
+      !paginated &&
+      editor.textLength > 1000000 &&
+      (_canEditLines ??= lineMetrics.longest <= maxLineLength);
+  bool? _canEditLines;
+  List<int>? _lineStarts;
+  List<int> get lineStarts => _lineStarts ??= indexLines(editor.text);
+
+  int lineAt(int offset) {
+    final starts = lineStarts;
+    var low = 0, high = starts.length;
+    while (low + 1 < high) {
+      final mid = (low + high) ~/ 2;
+      if (starts[mid] <= offset) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
   List<SourceSegment>? _segments;
   ({int count, int longest})? _lineMetrics;
   ({int count, int longest}) get lineMetrics {
@@ -92,19 +161,40 @@ class EditorDocumentController extends ChangeNotifier {
   }
 
   List<SourceSegment> get sourceSegments =>
-      _segments ??= splitSource(editor.text);
+      paged?.segments ?? (_segments ??= splitSource(editor.text));
   int? get parseErrorLine {
     final parsed = result;
     if (parsing || parsed?.error == null || parsed?.offset == null) return null;
     final offset = parsed!.offset!.clamp(0, editor.text.length);
-    return '\n'.allMatches(editor.text.substring(0, offset)).length + 1;
+    return lineAt(offset) + 1;
+  }
+
+  PieceTable get lineBuffer =>
+      editor.pieces ??= PieceTable(editor.text, lineStarts);
+
+  void applyLineEdit(
+    int start,
+    int end,
+    String insertion, {
+    required bool hasLongLine,
+  }) {
+    lineBuffer.replace(start, end, insertion);
+    _lastText = null;
+    _invalidate(!hasLongLine);
   }
 
   void _changed() {
-    if (_lastText == editor.text) return;
+    if (editor.pieces != null || _lastText == editor.text) return;
     _lastText = editor.text;
+    lineSelection = null;
+    _invalidate(null);
+  }
+
+  void _invalidate(bool? canEditLines) {
+    _lineStarts = null;
     _segments = null;
     _lineMetrics = null;
+    _canEditLines = canEditLines;
     editor.format = format;
     editor.jsonComments = standard == jsonSchemaWithComments;
     revision++;
@@ -118,7 +208,10 @@ class EditorDocumentController extends ChangeNotifier {
     matches = [];
     parsing = true;
     timer?.cancel();
-    timer = Timer(const Duration(milliseconds: 300), validate);
+    timer = Timer(
+      Duration(milliseconds: editor.textLength > 1000000 ? 800 : 300),
+      validate,
+    );
     notifyListeners();
   }
 
@@ -131,12 +224,19 @@ class EditorDocumentController extends ChangeNotifier {
     _validation?.cancel();
     parsing = true;
     notifyListeners();
+    // Validation already needs the complete text. Rebase here to bound the
+    // number of pieces between bursts of typing and release old buffers.
+    if (editor.pieces != null) {
+      final current = editor.value;
+      _lastText = current.text;
+      editor.value = current;
+    }
     final job = IsolateJob<ParseResult>(parseDocument, {
       'text': editor.text,
       'format': editor.format.name,
       'standard': standard,
       'schema': schema,
-    }, const Duration(seconds: 10));
+    }, Duration(seconds: editor.textLength > 1000000 ? 60 : 10));
     _validation = job;
     try {
       final parsed = await job.result;
@@ -328,18 +428,39 @@ class EditorDocumentController extends ChangeNotifier {
   @override
   void dispose() {
     closed = true;
+    paged?.dispose();
     timer?.cancel();
     _searchTimer?.cancel();
     _validation?.cancel();
     _closeSearchSession();
     watcher?.cancel();
     editor.dispose();
+    searchFocus.dispose();
     rawFocus.dispose();
     search.dispose();
     scroll.dispose();
+    horizontalScroll.dispose();
     rawScroll.dispose();
     tableScroll.dispose();
+    tableHorizontalScroll.dispose();
     graphTransform.dispose();
     super.dispose();
+  }
+}
+
+/// The active tab is the only mounted view. Keep each axis on its document
+/// when Flutter detaches the old viewport, including mid-scroll switches.
+class _DocumentScrollController extends ScrollController {
+  _DocumentScrollController() : super(keepScrollOffset: false);
+
+  double _offset = 0;
+
+  @override
+  double get initialScrollOffset => _offset;
+
+  @override
+  void detach(ScrollPosition position) {
+    if (position.hasPixels) _offset = position.pixels;
+    super.detach(position);
   }
 }

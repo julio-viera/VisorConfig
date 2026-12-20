@@ -1,7 +1,6 @@
-import 'dart:ui' show AppExitType, PointerDeviceKind;
+import 'dart:ui' show PointerDeviceKind;
 
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../../controllers/editor_document_controller.dart';
@@ -18,6 +17,7 @@ class DocumentTabs extends StatelessWidget {
     required this.onScroll,
     required this.onSelect,
     required this.onClose,
+    required this.onCloseWindow,
     required this.onNew,
     required this.onSettings,
     required this.comparisonButton,
@@ -29,7 +29,7 @@ class DocumentTabs extends StatelessWidget {
   final String language;
   final ValueChanged<int> onScroll, onSelect;
   final ValueChanged<EditorDocumentController> onClose;
-  final VoidCallback onNew, onSettings;
+  final VoidCallback onNew, onSettings, onCloseWindow;
   final Widget comparisonButton;
   final bool desktopTitleBar;
 
@@ -187,6 +187,13 @@ class DocumentTabs extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                              if (docs[i].loading)
+                                const SizedBox.square(
+                                  dimension: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
                               action(
                                 Icons.close,
                                 tr('Cerrar', 'Close'),
@@ -245,9 +252,7 @@ class DocumentTabs extends StatelessWidget {
               action(
                 Icons.close,
                 tr('Cerrar ventana', 'Close window'),
-                () => ServicesBinding.instance.exitApplication(
-                  AppExitType.cancelable,
-                ),
+                onCloseWindow,
               ),
             ],
           ],

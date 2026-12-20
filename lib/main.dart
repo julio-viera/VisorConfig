@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'app/visor_config_app.dart';
@@ -54,7 +54,7 @@ Future<void> main(List<String> arguments) async {
       );
     }
   });
-  final launch = await loadLaunchDocuments(plan);
+  final launch = await loadLaunchDocuments(plan, deferFileReads: true);
   final store = SettingsRepository();
   final settings = await store.load();
   await SystemFontService.instance.load(settings.font.family);

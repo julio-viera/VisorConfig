@@ -1,10 +1,33 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/config_format.dart';
+import '../models/piece_table.dart';
 import '../themes/code_palette.dart';
 
 class JsonEditorController extends TextEditingController {
   JsonEditorController({super.text});
+  PieceTable? pieces;
+  int get textLength => pieces?.length ?? super.value.text.length;
+
+  // Consumers that need a String (validation, save, clipboard) share a
+  // snapshot. Ordinary line edits do not request a TextEditingValue.
+  @override
+  TextEditingValue get value {
+    final table = pieces;
+    return table == null ? super.value : TextEditingValue(text: table.text);
+  }
+
+  @override
+  set value(TextEditingValue next) {
+    final pending = pieces != null;
+    pieces = null;
+    if (pending && super.value == next) {
+      notifyListeners();
+    } else {
+      super.value = next;
+    }
+  }
+
   String query = '';
   ConfigFormat format = ConfigFormat.json;
   bool jsonComments = false;

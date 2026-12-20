@@ -18,6 +18,7 @@ class AppStrings {
       : translatedMessages[en]?[language] ?? en;
   String error(String message) {
     const spanish = {
+      'Document exceeds the depth or node limit': 'El documento supera el límite de profundidad o de nodos del analizador',
       'Empty document': 'Documento vacío',
       'File not found': 'Archivo no encontrado',
       'Not a regular file': 'No es un archivo regular',

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:visor_config/app/visor_config_app.dart';
 import 'package:visor_config/controllers/editor_document_controller.dart';
@@ -10,6 +10,8 @@ import 'package:visor_config/models/config_format.dart';
 import 'package:visor_config/models/launch_request.dart';
 import 'package:visor_config/services/document_export_service.dart';
 import 'package:visor_config/services/json_parser.dart';
+
+import 'widget_helpers.dart';
 
 void main() {
   const yaml = 'servers:\n  - name: web\n    enabled: true\n';
@@ -144,10 +146,7 @@ void main() {
           ),
         ),
       );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 300)),
-      );
-      await tester.pumpAndSettle();
+      await tester.waitForDocument();
       Future<void> checkViews(String format) async {
         expect(find.byTooltip('Document format: $format'), findsOneWidget);
         expect(find.textContaining('Valid $format'), findsOneWidget);
